@@ -1,0 +1,27 @@
+{
+  "name": "danwakeem-ai-marketplace",
+  "owner": {
+    "name": "Danwakeem",
+    "url": "https://github.com/Danwakeem"
+  },
+  "metadata": {
+    "description": "Agent skills and plugins for Claude Code, Codex, OpenCode and anything that supports npx skills.",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "github-agent-identity",
+      "source": "./plugins/github-agent-identity",
+      "description": "Give a repo's AI agents their own GitHub App bot identity: short-lived, repo-scoped tokens, bot-attributed commits and PRs, no branch-protection bypass.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Danwakeem",
+        "url": "https://github.com/Danwakeem"
+      },
+      "homepage": "https://github.com/Danwakeem/ai-marketplace",
+      "repository": "https://github.com/Danwakeem/ai-marketplace",
+      "category": "security",
+      "keywords": ["github", "github-app", "agents", "security", "git"]
+    }
+  ]
+}

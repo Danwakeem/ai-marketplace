@@ -1,0 +1,23 @@
+{
+  "name": "github-agent-identity",
+  "version": "0.1.0",
+  "description": "Give a repo's AI agents their own GitHub App bot identity: short-lived, repo-scoped tokens, bot-attributed commits and PRs, no branch-protection bypass.",
+  "author": {
+    "name": "Danwakeem",
+    "url": "https://github.com/Danwakeem"
+  },
+  "homepage": "https://github.com/Danwakeem/ai-marketplace",
+  "repository": "https://github.com/Danwakeem/ai-marketplace",
+  "keywords": ["github", "github-app", "agents", "security", "git"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "GitHub Agent Identity",
+    "shortDescription": "Repo-scoped GitHub App bot identity for agents",
+    "longDescription": "Creates a private, repo-scoped GitHub App and installs git/gh wrapper scripts so agent commits, pushes, PRs and merges are attributed to <app>[bot], use 1-hour tokens, and cannot bypass branch protection.",
+    "developerName": "Danwakeem",
+    "category": "Developer Tools",
+    "capabilities": ["Interactive", "Write"],
+    "websiteURL": "https://github.com/Danwakeem/ai-marketplace",
+    "defaultPrompt": ["Set up a GitHub agent identity for this repo"]
+  }
+}

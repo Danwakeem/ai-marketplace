@@ -1,0 +1,20 @@
+{
+  "name": "danwakeem-ai-marketplace",
+  "interface": {
+    "displayName": "Danwakeem AI Marketplace"
+  },
+  "plugins": [
+    {
+      "name": "github-agent-identity",
+      "source": {
+        "source": "local",
+        "path": "./plugins/github-agent-identity"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
