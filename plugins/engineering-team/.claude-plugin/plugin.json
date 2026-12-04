@@ -8,5 +8,6 @@
   },
   "homepage": "https://github.com/Danwakeem/ai-marketplace",
   "repository": "https://github.com/Danwakeem/ai-marketplace",
+  "license": "Unlicense",
   "keywords": ["agents", "subagents", "engineering", "code-review", "workflow", "handoff"]
 }

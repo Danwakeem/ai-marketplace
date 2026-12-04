@@ -8,7 +8,6 @@ Agent skills and plugins shared across computers. One repo, installable through 
 .claude-plugin/marketplace.json      # Claude Code marketplace (also read by npx skills)
 .agents/plugins/marketplace.json     # Codex marketplace
 .github/workflows/ci.yml             # runs scripts/check
-opencode.jsonc                       # loads the skills below when working in this repo
 plugins/<plugin>/
   .claude-plugin/plugin.json         # Claude Code plugin manifest
   .codex-plugin/plugin.json          # Codex plugin manifest
@@ -29,9 +28,8 @@ tests/                               # node --test suites and the end-to-end lif
 1. Create `plugins/<name>/skills/<name>/SKILL.md`. The frontmatter `name` must be lowercase-hyphenated and match the folder name.
 2. Copy `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json` from an existing plugin and update them.
 3. Add an entry to both `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`.
-4. Add `./plugins/<name>/skills` to the `skills` array in `opencode.jsonc`.
-5. Add a row to the Plugins table in `README.md`.
-6. Check discovery: `npx skills add . --list`.
+4. Add a row to the Plugins table in `README.md`.
+5. Check discovery: `npx skills add . --list`.
 
 ## Changing the engineering team
 

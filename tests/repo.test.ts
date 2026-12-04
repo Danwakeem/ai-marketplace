@@ -31,11 +31,11 @@ test('every plugin is listed in both marketplaces, with name, version and descri
   }
 });
 
-test('opencode.jsonc and the README cover every plugin', () => {
-  const oc = readFileSync(join(ROOT, 'opencode.jsonc'), 'utf8');
+test('the README covers every plugin, and the repository is licensed', () => {
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  assert.match(readFileSync(join(ROOT, 'LICENSE'), 'utf8'), /released into the public domain/);
   for (const name of plugins) {
-    assert.ok(oc.includes(`"./plugins/${name}/skills"`), `opencode.jsonc lists ${name}`);
+    assert.equal(json(`plugins/${name}/.claude-plugin/plugin.json`).license, 'Unlicense', `${name}: license in plugin.json`);
     assert.ok(readme.includes(`\`${name}\``), `README mentions ${name}`);
   }
 });

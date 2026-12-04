@@ -288,7 +288,6 @@ Not tested, or limited:
 - For the standalone Claude install, it is unverified whether Claude Code applies agent-frontmatter hooks to an agent started with `claude --agent` as the main session. If not, the executive's delegation allowlist is enforced only through the plugin's hook.
 - Codex: there are no per-agent permissions. Delegation is model-driven: Codex spawns agents when instructions ask it to. Profiles are global only. The local Homebrew Codex on the development machine was broken, so Codex was checked with the npm release.
 - Windows is not supported by the shell tooling or the guard launcher (they need bash).
-- The plugin has no license file yet; `claude plugin validate` notes this for directory submission.
 
 ---
 
@@ -298,7 +297,6 @@ Not tested, or limited:
 .claude-plugin/marketplace.json      # Claude Code marketplace (also read by npx skills)
 .agents/plugins/marketplace.json     # Codex marketplace
 .github/workflows/ci.yml             # runs scripts/check
-opencode.jsonc                       # loads the skills below when working in this repo
 plugins/<plugin>/
   .claude-plugin/plugin.json         # Claude Code plugin manifest
   .codex-plugin/plugin.json          # Codex plugin manifest
@@ -313,5 +311,9 @@ tests/                               # node --test suites and the end-to-end lif
 1. Create `plugins/<name>/skills/<name>/SKILL.md`. The frontmatter `name` must be lowercase-hyphenated and match the folder name.
 2. Copy `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json` from an existing plugin and update them.
 3. Add an entry to both `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`.
-4. Add `./plugins/<name>/skills` to `opencode.jsonc`, and a row to the table above.
+4. Add a row to the table above.
 5. Check discovery with `npx skills add . --list`, and run `scripts/check` (it checks that manifests stay in step).
+
+## License
+
+[The Unlicense](LICENSE): public domain.
