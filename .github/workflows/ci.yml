@@ -1,0 +1,26 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # TypeScript scripts run with Node's built-in type stripping (22.18+); no npm install.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # All checks live in the script, so CI and local runs cannot drift.
+      - name: Checks
+        run: scripts/check

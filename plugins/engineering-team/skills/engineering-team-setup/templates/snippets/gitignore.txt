@@ -1,0 +1,3 @@
+# Engineering team: per-task git worktrees and scratch files
+.worktrees/
+.scratch/

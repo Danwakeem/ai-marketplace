@@ -1,0 +1,9 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+
+# Engineering team: per-task git worktrees and scratch files
+.worktrees/
+.scratch/

@@ -1,0 +1,143 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
+// @ts-ignore: plain JavaScript module shipped with the plugin
+import { wildcard, splitShell, evaluate, agentFor, decide } from '../plugins/engineering-team/hooks/guard.mjs';
+import { PLUGIN, tmp, cleanup } from './helpers.ts';
+
+after(cleanup);
+
+const policyFile = join(PLUGIN, 'hooks', 'policies.json');
+const policies = JSON.parse(readFileSync(policyFile, 'utf8'));
+const env = { CLAUDE_PROJECT_DIR: '/repo' };
+const call = (agent: string, tool_name: string, tool_input: object, cwd = '/repo') =>
+  evaluate(policies.agents[agent], { tool_name, tool_input, cwd }, env);
+
+test('wildcards match OpenCode semantics', () => {
+  assert.ok(wildcard('*', 'a/b/c'));
+  assert.ok(wildcard('*work/tasks/*/verification.md', '/repo/.worktrees/T-0001/work/tasks/T-0001-x/verification.md'));
+  assert.ok(!wildcard('*work/tasks/*/verification.md', '/repo/work/tasks/T-0001-x/result.md'));
+  assert.ok(wildcard('git push *', 'git push'), "a trailing ' *' also matches the bare command");
+  assert.ok(wildcard('git push *', 'git push origin main'));
+  assert.ok(!wildcard('git push *', 'git pushx'));
+  assert.ok(wildcard('a?c', 'abc') && !wildcard('a?c', 'abbc'));
+  assert.ok(wildcard('x.y+(z)', 'x.y+(z)') && !wildcard('x.y', 'xzy'), 'regex characters are literal');
+  assert.equal(decide([{ action: 'edit', resource: '*', effect: 'deny' }, { action: 'edit', resource: '*.md', effect: 'allow' }], 'edit', 'a.md'), 'allow', 'last match wins');
+});
+
+test('shell commands split into simple commands; unanalysable ones are flagged', () => {
+  assert.deepEqual(splitShell('cd x && git status; git push origin t-1 | cat'), ['cd x', 'git status', 'git push origin t-1', 'cat']);
+  assert.deepEqual(splitShell('FOO=1 BAR="a b" env git push'), ['git push']);
+  assert.deepEqual(splitShell('/usr/bin/git push'), ['/usr/bin/git push', 'git push']);
+  assert.deepEqual(splitShell("echo 'a && b' \"c;d\""), ["echo 'a && b' \"c;d\""]);
+  assert.deepEqual(splitShell('make 2>&1 >log'), ['make 2>&1 >log'], '>& is a redirection, not a separator');
+  assert.deepEqual(splitShell('(git push)'), ['git push']);
+  for (const bad of ['echo $(git push)', 'echo `git push`', 'eval "git push"', 'bash -c "git push"', 'sh -lc x', 'diff <(a) <(b)', 'echo "unterminated', 'xargs git push']) {
+    assert.equal(splitShell(bad), null, bad);
+  }
+  assert.deepEqual(splitShell("echo '$(not substituted)'"), ["echo '$(not substituted)'"], 'single quotes are literal');
+});
+
+test('reviewer: may write only verification.md and scratch; may not commit, push or merge', () => {
+  assert.equal(call('reviewer', 'Write', { file_path: '/repo/src/app.ts' }).effect, 'deny');
+  assert.equal(call('reviewer', 'Edit', { file_path: 'work/tasks/T-0001-x/verification.md' }).effect, 'allow');
+  assert.equal(call('reviewer', 'Edit', { file_path: '/repo/.worktrees/T-0001/work/tasks/T-0001-x/verification.md' }).effect, 'allow');
+  assert.equal(call('reviewer', 'Write', { file_path: '/repo/.scratch/T-0001/review/x' }).effect, 'allow');
+  assert.equal(call('reviewer', 'Write', { file_path: '/tmp/elsewhere' }).effect, 'deny', 'outside the project');
+  assert.equal(call('reviewer', 'Write', { file_path: '/repo/../etc/x' }).effect, 'deny', 'path traversal resolves outside');
+  assert.equal(call('reviewer', 'Bash', { command: 'git diff origin/main && npm test' }).effect, 'allow');
+  for (const c of ['git push origin x', 'git commit -m x', 'npm test && git push', 'gh pr merge 3', '/usr/bin/git push', 'scripts/agent-git push -u origin x', 'gh pr review --approve 3']) {
+    const r = call('reviewer', 'Bash', { command: c });
+    assert.equal(r.effect, 'deny', c);
+    assert.match(r.reason, /denied/);
+  }
+  for (const c of ['gh pr view 3', 'gh pr diff 3', 'gh pr checks 3', 'gh pr comment 3 --body x', 'scripts/agent-gh pr comment 3 --body x']) {
+    assert.equal(call('reviewer', 'Bash', { command: c }).effect, 'allow', c);
+  }
+  assert.equal(call('reviewer', 'Bash', { command: 'echo $(git push)' }).effect, 'deny', 'cannot be analysed and the reviewer has shell rules');
+  assert.equal(call('reviewer', 'AskUserQuestion', {}).effect, 'deny');
+  assert.equal(call('reviewer', 'Agent', { subagent_type: 'Explore' }).effect, 'deny');
+});
+
+test('worker: governance files are off limits; product code is not', () => {
+  for (const p of ['/repo/AGENTS.md', '/repo/.worktrees/T-0002/AGENTS.md', '/repo/docs/decisions/D-0001-x.md', '/repo/.engineering-team/config', '/repo/.claude/settings.json', '/repo/work/tasks/T-0002-x/verification.md']) {
+    assert.equal(call('worker', 'Edit', { file_path: p }).effect, 'deny', p);
+  }
+  assert.equal(call('worker', 'Write', { file_path: '/repo/.worktrees/T-0002/src/feature.ts' }).effect, 'allow');
+  assert.equal(call('worker', 'Bash', { command: 'git push -u origin t-0002-x' }).effect, 'allow');
+  assert.equal(call('worker', 'Bash', { command: 'git push --force origin t-0002-x' }).effect, 'deny');
+  assert.equal(call('worker', 'Bash', { command: 'git push origin t-0002-x --force' }).effect, 'deny');
+  assert.equal(call('worker', 'Bash', { command: 'git push -f origin x' }).effect, 'deny');
+  assert.equal(call('worker', 'Bash', { command: 'gh pr merge 4 --squash --admin' }).effect, 'deny');
+  assert.equal(call('worker', 'Read', { file_path: '/Users/someone/.ssh/id_rsa' }).effect, 'deny', 'reads outside the project');
+});
+
+test('executive: delegation allowlist, plugin-scoped names accepted', () => {
+  assert.equal(call('executive', 'Agent', { subagent_type: 'engineering-team:worker' }).effect, 'allow');
+  assert.equal(call('executive', 'Agent', { subagent_type: 'reviewer' }).effect, 'allow');
+  assert.equal(call('executive', 'Task', { subagent_type: 'Explore' }).effect, 'allow');
+  assert.equal(call('executive', 'Agent', { subagent_type: 'general-purpose' }).effect, 'deny');
+  assert.equal(call('executive', 'Agent', {}).effect, 'deny', 'the default agent is not on the list');
+  assert.equal(call('executive', 'AskUserQuestion', {}).effect, 'allow');
+  assert.equal(call('executive', 'Write', { file_path: '/repo/work/LOG.md' }).effect, 'allow');
+});
+
+test('only engineering-team agents are governed', () => {
+  assert.equal(agentFor(policies, { agent_type: 'engineering-team:worker' }), 'worker');
+  assert.equal(agentFor(policies, { agent_type: 'worker' }), null, 'a bare name may be an unrelated agent');
+  assert.equal(agentFor(policies, { agent_type: 'other-plugin:worker' }), null);
+  assert.equal(agentFor(policies, {}), null);
+  assert.equal(agentFor(policies, { agent_type: 'anything' }, 'reviewer'), 'reviewer', 'standalone installs name the agent');
+});
+
+const guardSh = join(PLUGIN, 'hooks', 'guard.sh');
+const BASH = spawnSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
+function runGuard(input: object, args: string[] = [], pathEnv = process.env.PATH!) {
+  return spawnSync(BASH, [guardSh, '--policy', policyFile, ...args], {
+    input: JSON.stringify(input), encoding: 'utf8', env: { PATH: pathEnv, CLAUDE_PROJECT_DIR: '/repo' },
+  });
+}
+
+test('guard.sh: denies with a hook decision, stays silent otherwise', () => {
+  const deny = runGuard({ agent_type: 'engineering-team:reviewer', tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: '/repo' });
+  assert.equal(deny.status, 0);
+  const out = JSON.parse(deny.stdout);
+  assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(out.hookSpecificOutput.permissionDecisionReason, /engineering-team \(reviewer\)/);
+  const allow = runGuard({ agent_type: 'engineering-team:reviewer', tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: '/repo' });
+  assert.equal(allow.status, 0);
+  assert.equal(allow.stdout, '', 'no output: no objection, normal permissions apply');
+  const other = runGuard({ agent_type: 'someone-else', tool_name: 'Bash', tool_input: { command: 'git push' } });
+  assert.equal(other.status, 0);
+  assert.equal(other.stdout, '');
+  const standalone = runGuard({ tool_name: 'Write', tool_input: { file_path: '/repo/src/x' }, cwd: '/repo' }, ['--agent', 'reviewer']);
+  assert.equal(JSON.parse(standalone.stdout).hookSpecificOutput.permissionDecision, 'deny');
+});
+
+test('guard.sh: fails closed for team agents when node is missing, and only for them', () => {
+  // A PATH with only what guard.sh needs, and no node.
+  const noNode = tmp('et-nonode-');
+  for (const tool of ['cat', 'dirname']) {
+    const real = spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+    symlinkSync(real, join(noNode, tool));
+  }
+  assert.notEqual(spawnSync(BASH, ['-c', 'command -v node'], { env: { PATH: noNode } }).status, 0, 'precondition: no node on this PATH');
+  const team = runGuard({ agent_type: 'engineering-team:worker', tool_name: 'Edit', tool_input: { file_path: '/repo/x' } }, [], noNode);
+  assert.equal(team.status, 2, 'exit 2 blocks the call');
+  assert.match(team.stderr, /node is not on PATH/);
+  const other = runGuard({ agent_type: 'my-agent', tool_name: 'Edit', tool_input: { file_path: '/repo/x' } }, [], noNode);
+  assert.equal(other.status, 0, 'other agents are unaffected');
+  const main = runGuard({ tool_name: 'Edit', tool_input: { file_path: '/repo/x' } }, [], noNode);
+  assert.equal(main.status, 0, 'the main session is unaffected');
+});
+
+test('guard.mjs: bad policy or input blocks rather than allows', () => {
+  const r = spawnSync('node', [join(PLUGIN, 'hooks', 'guard.mjs'), '--policy', '/nonexistent.json'], { input: '{}', encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  const bad = spawnSync('node', [join(PLUGIN, 'hooks', 'guard.mjs'), '--policy', policyFile], { input: 'not json', encoding: 'utf8' });
+  assert.equal(bad.status, 2);
+  const unknown = spawnSync('node', [join(PLUGIN, 'hooks', 'guard.mjs'), '--policy', policyFile, '--agent', 'ghost'], { input: '{}', encoding: 'utf8' });
+  assert.equal(unknown.status, 2);
+});

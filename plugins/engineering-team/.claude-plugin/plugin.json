@@ -1,0 +1,12 @@
+{
+  "name": "engineering-team",
+  "version": "0.1.0",
+  "description": "A portable AI engineering team (executive, architect, worker, reviewer) with task contracts, independent verification, PR-based delivery and repository-based handoff.",
+  "author": {
+    "name": "Danwakeem",
+    "url": "https://github.com/Danwakeem"
+  },
+  "homepage": "https://github.com/Danwakeem/ai-marketplace",
+  "repository": "https://github.com/Danwakeem/ai-marketplace",
+  "keywords": ["agents", "subagents", "engineering", "code-review", "workflow", "handoff"]
+}

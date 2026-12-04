@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# This project's own build, lint and test commands. scripts/ci-local runs this as
+# step 6, locally and in CI, so both stay identical. Keep it deterministic and
+# offline where possible; tests use recorded data and fakes, never credentials.
+#
+# engineering-team: unconfigured
+# Replace the lines below with the project's checks, for example:
+#   npm ci && npm run lint && npm test
+#   uv run --locked ruff check . && uv run --locked pytest
+#   go vet ./... && go test ./...
+# and delete the 'unconfigured' marker above. If the project has no code to check,
+# set project_checks=none in .engineering-team/config instead.
+set -euo pipefail
+
+echo "scripts/ci-project is not configured yet: add this project's build, lint and test commands." >&2
+exit 1

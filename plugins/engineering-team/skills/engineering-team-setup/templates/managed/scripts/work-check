@@ -1,0 +1,488 @@
+#!/usr/bin/env bash
+# Lint and report on task records in work/tasks/ (see work/README.md).
+# Installed by the engineering-team setup skill; update it with the skill's scaffold --update.
+# Must run on bash 3.2: no associative arrays, mapfile or ${var,,}.
+set -u
+export LC_ALL=C
+
+STATUSES="proposed ready in-progress in-review done blocked escalated cancelled"
+REVIEWERS="reviewer owner none"
+VERDICTS="pass pass-with-notes"
+KEYS="id title status objective assignee reviewer decisions"
+HEADINGS="Objective
+Rationale
+Relevant decisions
+Scope
+Non-goals
+Acceptance criteria
+Dependencies
+Budget / stopping condition"
+
+usage() {
+  cat <<'EOF'
+Usage: work-check <command> [ARG]
+
+Commands:
+  lint [DIR]    validate every task record in DIR
+  board [DIR]   list tasks by status: id, status, assignee, title
+  contract-diff BASE_REF
+                fail if a contract.md that exists at BASE_REF was deleted or
+                changed in any line other than its frontmatter 'status:'
+  review-gate TASK
+                before merging task TASK (T-NNNN): check the verdict passes and
+                nothing but verification.md and the contract's status changed
+                since verification.md's reviewed_head; then print who may merge
+                ("merge: agent" or "merge: owner (reason)") from merge_policy
+                and owner_merge_paths in .engineering-team/config
+
+DIR defaults to work/tasks at the root of the current git repository.
+Options: -h, --help
+Exit codes: 0 ok, 1 violations, 2 usage error
+EOF
+}
+
+die() {
+  echo "work-check: $*" >&2
+  exit 2
+}
+
+# config KEY DEFAULT: a value from .engineering-team/config (key=value lines; never executed).
+config() {
+  local file value
+  file=$(git rev-parse --show-toplevel 2>/dev/null)/.engineering-team/config
+  value=''
+  if [ -f "$file" ]; then
+    value=$(awk -v key="$1" '{ sub(/\r$/, "") }
+      /^[ \t]*(#|$)/ { next }
+      { i = index($0, "="); if (!i) next
+        k = substr($0, 1, i - 1); gsub(/^[ \t]+|[ \t]+$/, "", k)
+        if (k == key) { v = substr($0, i + 1); gsub(/^[ \t]+|[ \t]+$/, "", v); print v; exit } }' "$file")
+  fi
+  printf '%s' "${value:-$2}"
+}
+
+# has_bom FILE: true if FILE starts with a UTF-8 byte order mark.
+has_bom() {
+  [ "$(dd if="$1" bs=3 count=1 2>/dev/null)" = "$(printf '\357\273\277')" ]
+}
+
+# has_frontmatter FILE: true if FILE opens with a closed '---' block.
+has_frontmatter() {
+  awk '{ sub(/[ \t\r]+$/, "") }
+    NR == 1 { if ($0 != "---") exit; next }
+    $0 == "---" { closed = 1; exit }
+    END { exit !closed }' <"$1"
+}
+
+# field FILE KEY: print a simple frontmatter value without comment or quotes.
+# An empty list ([]) prints as empty.
+field() {
+  awk -v key="$2" '{ sub(/\r$/, "") }
+    NR == 1 { next }
+    /^---[ \t]*$/ { exit }
+    index($0, key ":") == 1 {
+      v = substr($0, length(key) + 2)
+      sub(/^[ \t]+/, "", v)
+      q = substr(v, 1, 1)
+      if ((q == "\"" || q == "\047") && (end = index(substr(v, 2), q)) > 0) {
+        v = substr(v, 2, end - 1)
+      } else {
+        sub(/(^|[ \t])#.*$/, "", v)
+      }
+      gsub(/\t/, " ", v)
+      sub(/ +$/, "", v)
+      if (v ~ /^\[[ ,]*\]$/) v = ""
+      print v
+      exit
+    }' <"$1"
+}
+
+# has_heading FILE TEXT: true if the body (outside code fences) has '## TEXT'.
+has_heading() {
+  awk -v want="## $2" '{ sub(/[ \t\r]+$/, "") }
+    NR == 1 && $0 == "---" { fm = 1; next }
+    fm { if ($0 == "---") fm = 0; next }
+    /^(```|~~~)/ {
+      mark = substr($0, 1, 3)
+      if (fence == "") fence = mark
+      else if (fence == mark) fence = ""
+      next
+    }
+    fence == "" && $0 == want { found = 1; exit }
+    END { exit !found }' <"$1"
+}
+
+# one_of VALUE "A B C"
+one_of() {
+  case $1 in *" "*) return 1 ;; esac
+  case " $2 " in *" $1 "*) return 0 ;; esac
+  return 1
+}
+
+violation() {
+  echo "$1: $2" >&2
+  violations=$((violations + 1))
+}
+
+lint_task() {
+  local dir=$1 name contract key id status reviewer prefix first heading verdict
+  name=${dir##*/}
+  contract=$dir/contract.md
+
+  if [ ! -f "$contract" ] || [ ! -r "$contract" ]; then
+    violation "$contract" "missing or unreadable contract.md"
+    return
+  fi
+  if has_bom "$contract"; then
+    violation "$contract" "starts with a UTF-8 byte order mark (BOM); save it without one"
+    return
+  fi
+  if ! has_frontmatter "$contract"; then
+    violation "$contract" "must start with a frontmatter block delimited by '---' lines"
+    return
+  fi
+
+  for key in $KEYS; do
+    if [ -z "$(field "$contract" "$key")" ]; then
+      violation "$contract" "frontmatter field '$key' is missing or empty (use 'key: value' or 'key: [A, B]'; 'decisions: [none]' when there are none)"
+    fi
+  done
+
+  id=$(field "$contract" id)
+  if [ -n "$id" ]; then
+    case $id in
+      T-[0-9][0-9][0-9][0-9])
+        case $name in
+          "$id" | "$id"-*) ;;
+          *) violation "$contract" "id '$id' does not match the directory name prefix of '$name'" ;;
+        esac
+        first=$(printf '%s' "$seen_ids" | awk -F '\t' -v id="$id" '$1 == id { print $2; exit }')
+        if [ -n "$first" ]; then
+          violation "$contract" "duplicate id '$id', already used by $first"
+        else
+          seen_ids="$seen_ids$id	$contract
+"
+        fi
+        ;;
+      *) violation "$contract" "id '$id' must be 'T-' followed by four digits" ;;
+    esac
+  fi
+
+  status=$(field "$contract" status)
+  if [ -n "$status" ] && ! one_of "$status" "$STATUSES"; then
+    violation "$contract" "invalid status '$status' (expected one of: $STATUSES)"
+  fi
+
+  reviewer=$(field "$contract" reviewer)
+  if [ -n "$reviewer" ] && ! one_of "$reviewer" "$REVIEWERS"; then
+    violation "$contract" "invalid reviewer '$reviewer' (expected one of: $REVIEWERS)"
+  fi
+
+  while IFS= read -r heading; do
+    has_heading "$contract" "$heading" || violation "$contract" "missing heading '## $heading'"
+  done <<EOF
+$HEADINGS
+EOF
+
+  case $status in
+    in-review | done)
+      [ -f "$dir/result.md" ] || violation "$dir/result.md" "missing, but required when status is '$status'"
+      ;;
+  esac
+
+  if [ "$status" = "done" ] && [ "$reviewer" != none ]; then
+    prefix=$dir/verification.md
+    if [ ! -f "$prefix" ] || [ ! -r "$prefix" ]; then
+      violation "$prefix" "missing, but required when status is 'done' and reviewer is not 'none'"
+    elif ! has_frontmatter "$prefix"; then
+      violation "$prefix" "must start with a frontmatter block containing 'verdict'"
+    else
+      verdict=$(field "$prefix" verdict)
+      one_of "$verdict" "$VERDICTS" ||
+        violation "$prefix" "verdict is '$verdict', but status 'done' requires one of: $VERDICTS"
+    fi
+  fi
+}
+
+lint() {
+  local root=$1 dir tasks=0
+  violations=0
+  seen_ids=
+  for dir in "$root"/*/; do
+    [ -d "$dir" ] || continue
+    tasks=$((tasks + 1))
+    lint_task "${dir%/}"
+  done
+  if [ "$violations" -gt 0 ]; then
+    echo "work-check: $violations violation(s) in $tasks task(s)" >&2
+    return 1
+  fi
+  echo "work-check: $tasks task(s) ok"
+}
+
+# One line per task directory, even broken ones; unknown values show as '?'.
+board() {
+  local root=$1 dir contract id status assignee title rank s i
+  for dir in "$root"/*/; do
+    [ -d "$dir" ] || continue
+    dir=${dir%/}
+    contract=$dir/contract.md
+    id='' status='' assignee='' title=''
+    if [ -f "$contract" ] && [ -r "$contract" ] && has_frontmatter "$contract"; then
+      id=$(field "$contract" id)
+      status=$(field "$contract" status)
+      assignee=$(field "$contract" assignee)
+      title=$(field "$contract" title)
+    else
+      title="(no readable contract; run lint)"
+    fi
+    rank=99 i=0
+    for s in $STATUSES; do
+      i=$((i + 1))
+      [ "$s" = "$status" ] && rank=$i
+    done
+    printf '%s\t%s\t%s\t%s\t%s\n' "$rank" "${id:-${dir##*/}}" "${status:-?}" "${assignee:-?}" "${title:-?}"
+  done | sort -t '	' -k1,1n -k2,2 | awk -F '\t' '
+    BEGIN { fmt = "%-8s %-12s %-10s %s\n"; printf fmt, "ID", "STATUS", "ASSIGNEE", "TITLE" }
+    { printf fmt, $2, $3, $4, $5 }'
+}
+
+# mask_status: copy stdin, blanking the value of the frontmatter 'status:' line.
+mask_status() {
+  awk 'NR == 1 { fm = /^---[ \t\r]*$/; print; next }
+    fm && /^---[ \t\r]*$/ { fm = 0 }
+    fm && !seen && /^status:/ { seen = 1; print "status:"; next }
+    { print }'
+}
+
+# first_difference OLD NEW: print the first line number at which they differ.
+first_difference() {
+  awk -v new="$2" '
+    { n = NR
+      if ((getline line <new) <= 0 || (line "") != ($0 "")) { found = 1; print NR; exit } }
+    END { if (!found && (getline line <new) > 0) print n + 1 }' <"$1"
+}
+
+# ends_in_newline FILE: print 1 if the last byte of FILE is a newline, else 0.
+ends_in_newline() { tail -c 1 "$1" | wc -l | tr -d ' '; }
+
+# has_nul FILE: true if FILE contains a NUL byte, which awk may not compare.
+# shellcheck disable=SC2094 # false positive: tr and cmp both only read FILE
+has_nul() { ! tr -d '\000' <"$1" | cmp -s - "$1"; }
+
+# status_only_change OLD NEW: print the first differing line number, ignoring
+# the frontmatter 'status:' value; print nothing when they match.
+status_only_change() {
+  local old=$1 new=$2 line
+  mask_status <"$old" >"$tmp/old"
+  mask_status <"$new" >"$tmp/new" || die "cannot read $new"
+  line=$(first_difference "$tmp/old" "$tmp/new") || die "cannot compare $new"
+  # awk ignores a missing final newline, so compare that separately.
+  if [ -z "$line" ] && [ "$(ends_in_newline "$old")" != "$(ends_in_newline "$new")" ]; then
+    line=$(awk 'END { print NR }' "$tmp/new")
+  fi
+  printf '%s' "$line"
+}
+
+new_tmp() {
+  tmp=$(mktemp -d) || die "cannot create a temporary directory"
+  # shellcheck disable=SC2064 # expand now: tmp is set once per run
+  trap "rm -rf '$tmp'" EXIT
+}
+
+# contract_diff BASE_REF: compare contracts at BASE_REF with the working tree.
+contract_diff() {
+  local base=$1 repo path line count=0
+  violations=0
+  repo=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git repository"
+  git -C "$repo" rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1 ||
+    die "not a commit: '$base' (is it fetched?)"
+  new_tmp
+  git -C "$repo" ls-tree -r -z --name-only "$base" -- work/tasks >"$tmp/paths" ||
+    die "cannot list work/tasks at '$base'"
+
+  while IFS= read -r -d '' path; do
+    case $path in
+      work/tasks/*/*/contract.md) continue ;;
+      work/tasks/*/contract.md) ;;
+      *) continue ;;
+    esac
+    count=$((count + 1))
+    if [ -L "$repo/$path" ] || [ -L "$repo/${path%/*}" ]; then
+      violation "$path:1" "replaced by a symlink; restore the regular file from $base"
+    elif [ ! -f "$repo/$path" ]; then
+      violation "$path:1" "deleted or renamed; existing contracts must stay in place"
+    elif has_nul "$repo/$path"; then
+      violation "$path" "contains a NUL byte; contracts must be plain text"
+    else
+      git -C "$repo" cat-file blob "$base:$path" >"$tmp/blob" || die "cannot read $base:$path"
+      line=$(status_only_change "$tmp/blob" "$repo/$path")
+      if [ -n "$line" ]; then
+        violation "$path:$line" "changed; only the 'status:' line may differ from $base (ask the executive for scope changes)"
+      fi
+    fi
+  done <"$tmp/paths"
+
+  if [ "$violations" -gt 0 ]; then
+    echo "work-check: $violations contract(s) changed since $base" >&2
+    return 1
+  fi
+  echo "work-check: $count contract(s) unchanged since $base apart from status"
+}
+
+# matches_any PATH "PATTERNS": true if PATH matches one of the space-separated
+# wildcard patterns ('*' also matches '/').
+matches_any() {
+  local path=$1 pattern
+  set -f
+  for pattern in $2; do
+    # shellcheck disable=SC2254 # the pattern is meant to be a glob
+    case $path in $pattern)
+      set +f
+      printf '%s' "$pattern"
+      return 0
+      ;;
+    esac
+  done
+  set +f
+  return 1
+}
+
+# review_gate TASK: see usage.
+review_gate() {
+  local task=$1 repo dir match contract reviewer status verification verdict head rel path line
+  local policy owner_paths remote main base_ref base reason='' hit changed
+  violations=0
+  repo=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git repository"
+  case $task in T-[0-9][0-9][0-9][0-9]) ;; *) die "TASK must be T-NNNN, got '$task'" ;; esac
+  match=''
+  for dir in "$repo"/work/tasks/"$task" "$repo"/work/tasks/"$task"-*; do
+    [ -d "$dir" ] || continue
+    [ -z "$match" ] || die "more than one directory for $task"
+    match=$dir
+  done
+  [ -n "$match" ] || die "no task directory for $task in work/tasks"
+  rel=${match#"$repo"/}
+  contract=$match/contract.md
+  verification=$match/verification.md
+  new_tmp
+
+  seen_ids=
+  lint_task "$match"
+
+  status=$(field "$contract" status)
+  reviewer=$(field "$contract" reviewer)
+  [ "$status" = "done" ] || violation "$rel/contract.md" "status is '$status'; set 'status: done' after a passing verdict, then run review-gate"
+
+  if [ -n "$(git -C "$repo" status --porcelain)" ]; then
+    violation "$repo" "uncommitted changes; commit verification.md and the status change first"
+  fi
+
+  if [ "$reviewer" != none ]; then
+    if [ ! -f "$verification" ]; then
+      violation "$rel/verification.md" "missing"
+    else
+      verdict=$(field "$verification" verdict)
+      one_of "$verdict" "$VERDICTS" || violation "$rel/verification.md" "verdict is '$verdict'"
+      head=$(field "$verification" reviewed_head)
+      if [ -z "$head" ]; then
+        violation "$rel/verification.md" "no reviewed_head: the reviewer must record the commit it reviewed"
+      elif ! git -C "$repo" rev-parse --verify --quiet "$head^{commit}" >/dev/null; then
+        violation "$rel/verification.md" "reviewed_head '$head' is not a commit here (fetch it?)"
+      elif ! git -C "$repo" merge-base --is-ancestor "$head" HEAD; then
+        violation "$rel/verification.md" "reviewed_head '$head' is not an ancestor of HEAD"
+      else
+        git -C "$repo" diff --name-only -z "$head" HEAD >"$tmp/changed" || die "cannot diff $head"
+        while IFS= read -r -d '' path; do
+          case $path in
+            "$rel/verification.md") ;;
+            "$rel/contract.md")
+              if git -C "$repo" cat-file -e "$head:$path" 2>/dev/null; then
+                git -C "$repo" cat-file blob "$head:$path" >"$tmp/reviewed"
+                git -C "$repo" cat-file blob "HEAD:$path" >"$tmp/current"
+                line=$(status_only_change "$tmp/reviewed" "$tmp/current")
+                [ -z "$line" ] || violation "$path:$line" "changed after the review; only 'status:' may change"
+              else
+                violation "$path" "created after the review"
+              fi
+              ;;
+            *) violation "$path" "changed after the reviewed commit $head; it needs a new review" ;;
+          esac
+        done <"$tmp/changed"
+      fi
+    fi
+  fi
+
+  # Who may merge.
+  policy=$(config merge_policy owner)
+  owner_paths=$(config owner_merge_paths '')
+  remote=$(config remote origin)
+  main=$(config main_branch main)
+  base_ref=$remote/$main
+  if [ "$reviewer" = owner ]; then
+    reason="the contract asks the owner to verify"
+  elif [ "$policy" != agent ]; then
+    reason="merge_policy is '$policy'"
+  elif ! base=$(git -C "$repo" merge-base HEAD "$base_ref" 2>/dev/null); then
+    reason="cannot find the merge-base with $base_ref to check owner_merge_paths (fetch it?)"
+  else
+    git -C "$repo" diff --name-only -z "$base" HEAD >"$tmp/pr" || die "cannot diff $base_ref"
+    while IFS= read -r -d '' changed; do
+      if hit=$(matches_any "$changed" "$owner_paths"); then
+        reason="$changed matches owner_merge_paths pattern '$hit'"
+        break
+      fi
+    done <"$tmp/pr"
+  fi
+
+  if [ "$violations" -gt 0 ]; then
+    echo "work-check: review-gate failed for $task with $violations violation(s); do not merge" >&2
+    return 1
+  fi
+  echo "work-check: review-gate passed for $task"
+  if [ -z "$reason" ]; then echo "merge: agent"; else echo "merge: owner ($reason)"; fi
+}
+
+case ${1-} in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  lint | board | contract-diff | review-gate) command=$1 ;;
+  '')
+    usage >&2
+    exit 2
+    ;;
+  *)
+    usage >&2
+    die "unknown command '$1'"
+    ;;
+esac
+shift
+
+case ${1-} in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+esac
+if [ "$command" = contract-diff ] || [ "$command" = review-gate ]; then
+  [ $# -eq 1 ] || die "$command takes exactly one argument"
+  case $1 in -*) die "invalid argument: '$1'" ;; esac
+  if [ "$command" = contract-diff ]; then contract_diff "$1"; else review_gate "$1"; fi
+  exit
+fi
+[ $# -le 1 ] || die "$command takes at most one DIR argument"
+
+if [ $# -eq 1 ]; then
+  tasks_dir=$1
+else
+  repo=$(git rev-parse --show-toplevel 2>/dev/null) ||
+    die "not inside a git repository; pass DIR explicitly"
+  tasks_dir=$repo/work/tasks
+fi
+[ ! -e "$tasks_dir" ] || [ -d "$tasks_dir" ] || die "not a directory: '$tasks_dir'"
+[ -d "$tasks_dir" ] || die "no such directory: '$tasks_dir'"
+[ "$tasks_dir" = / ] || tasks_dir=${tasks_dir%/}
+
+"$command" "$tasks_dir"
