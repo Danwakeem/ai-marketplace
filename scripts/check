@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Every check this repository's CI runs, identically on a laptop:
 #   1. generated agent files are up to date with plugins/*/definitions
-#   2. Node tests (definitions, adapters, guard, generator, installer, manifests, leak scan)
+#   2. Node tests (definitions, adapters, guard, generator, installer, manifests, leak scan,
+#      and the animation studio's tooling end to end with its mock provider)
 #   3. shell test suites (project tooling templates, scaffold, end-to-end lifecycle,
 #      github-agent-identity)
 #   4. shellcheck of every shell script
-# Needs node 22.18+ (TypeScript type stripping), git, bash and shellcheck. No network.
+# Needs node 22.18+ (TypeScript type stripping), git, bash and shellcheck; ffmpeg and ffprobe
+# for the studio's video tests (skipped without them). No network. The paid live smoke test
+# (tests/studio-live-smoke.ts) is opt-in and never runs here.
 # Functions run indirectly (step "$@") look unused to shellcheck.
 # shellcheck disable=SC2317,SC2329
 set -u

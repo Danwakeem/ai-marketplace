@@ -1,6 +1,9 @@
 #!/usr/bin/env node
-// Install, update, list and uninstall the engineering team's native agents, commands,
-// skills and guard for OpenCode, Claude Code and Codex, globally or in one project.
+// Install, update, list and uninstall a team's native agents, commands, skills and guard
+// for OpenCode, Claude Code and Codex, globally or in one project. The team is a plugin
+// with canonical definitions: engineering-team (the default) or animation-studio
+// (--plugin). Each plugin keeps its own manifest, so the teams never manage each
+// other's files.
 // Run `node scripts/install-agents.ts --help`. Node 22.18+ (TypeScript type stripping); no dependencies.
 //
 // Safety: every file the installer writes is recorded with its sha256 in a manifest.
@@ -15,11 +18,12 @@ import {
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { HARNESSES, loadTeam, type Harness, type Team } from './lib/definitions.ts';
+import { HARNESSES, loadTeam, loadTeamConfig, type Harness, type Team } from './lib/definitions.ts';
 import { EnforcementError, render } from './lib/adapters.ts';
 
 const HERE = dirname(new URL(import.meta.url).pathname);
-export const PLUGIN_DIR = join(HERE, '..', 'plugins', 'engineering-team');
+export const PLUGINS_ROOT = join(HERE, '..', 'plugins');
+export const PLUGIN_DIR = join(PLUGINS_ROOT, 'engineering-team');
 const COMPONENTS = ['agents', 'commands', 'skills', 'guard', 'profiles'] as const;
 type ComponentName = (typeof COMPONENTS)[number];
 type Scope = 'global' | 'project';
@@ -41,6 +45,7 @@ export interface Options {
   dryRun: boolean;
   force: boolean;
   skipConflicts: boolean;
+  plugin: string | null; // --plugin NAME; null: the plugin directory passed to run()
 }
 
 export interface ManifestEntry {
@@ -88,15 +93,17 @@ function skillsRoot(h: Harness, scope: Scope, project: string, env: Env): string
   return join(harnessRoot(h, scope, project, env), 'skills');
 }
 
-export function manifestPath(scope: Scope, project: string, env: Env): string {
-  if (scope === 'project') return join(project, '.engineering-team', 'installed.json');
-  return join(env.XDG_CONFIG_HOME || join(home(env), '.config'), 'engineering-team', 'installed.json');
+// Per-plugin state: <project>/.<plugin>/ or ~/.config/<plugin>/ (engineering-team keeps
+// its original locations, so existing installations are found unchanged).
+export function manifestPath(scope: Scope, project: string, env: Env, plugin = 'engineering-team'): string {
+  if (scope === 'project') return join(project, `.${plugin}`, 'installed.json');
+  return join(env.XDG_CONFIG_HOME || join(home(env), '.config'), plugin, 'installed.json');
 }
 
-function defaultConfig(scope: Scope, project: string, env: Env): string | null {
+function defaultConfig(scope: Scope, project: string, env: Env, plugin: string): string | null {
   const p = scope === 'project'
-    ? join(project, '.engineering-team', 'models.json')
-    : join(env.XDG_CONFIG_HOME || join(home(env), '.config'), 'engineering-team', 'config.json');
+    ? join(project, `.${plugin}`, 'models.json')
+    : join(env.XDG_CONFIG_HOME || join(home(env), '.config'), plugin, 'config.json');
   return existsSync(p) ? p : null;
 }
 
@@ -182,9 +189,12 @@ export function independenceWarnings(team: Team, h: Harness, models: Record<stri
   const authors = team.agents.filter((a) => a.model.family === 'author');
   const clash = authors.filter((a) => family(models[a.id], h) === rf).map((a) => a.id);
   if (!clash.length) return [];
+  const where = team.config.plugin === 'engineering-team'
+    ? "review_command in the project's .engineering-team/config"
+    : "review.command in the production's production/production.yaml";
   const why = h === 'opencode'
     ? `set models.opencode.${reviewer.id} to a model from another provider family`
-    : `${h === 'claude' ? 'Claude Code' : 'Codex'} runs one model family; set review_command in the project's .engineering-team/config to run the reviewer in another harness`;
+    : `${h === 'claude' ? 'Claude Code' : 'Codex'} runs one model family; set ${where} to run the ${reviewer.id} in another harness`;
   return [`${h}: the ${reviewer.id} shares a model family (${rf}) with ${clash.join(', ')}: ${why}`];
 }
 
@@ -206,7 +216,8 @@ export function desired(team: Team, opts: Options, harnesses: Harness[], models:
   const errors: string[] = [];
   for (const h of harnesses) {
     const root = harnessRoot(h, opts.scope, opts.project, env);
-    const guardDir = opts.scope === 'project' ? '${CLAUDE_PROJECT_DIR}/.claude/engineering-team' : join(root, 'engineering-team');
+    const plugin = team.config.plugin;
+    const guardDir = opts.scope === 'project' ? `\${CLAUDE_PROJECT_DIR}/.claude/${plugin}` : join(root, plugin);
     let rendered;
     try {
       rendered = render(team, { harness: h, variant: 'standalone', models: models.models[h] ?? {}, guardDir, only: opts.agents ?? undefined });
@@ -228,7 +239,7 @@ export function desired(team: Team, opts: Options, harnesses: Harness[], models:
     }
     if (h === 'claude' && want('guard')) {
       for (const g of ['guard.sh', 'guard.mjs']) {
-        files.push({ harness: h, component: 'guard', id: g, abs: join(root, 'engineering-team', g), content: readFileSync(join(pluginDir, 'hooks', g)), mode: 0o755 });
+        files.push({ harness: h, component: 'guard', id: g, abs: join(root, plugin, g), content: readFileSync(join(pluginDir, 'hooks', g)), mode: 0o755 });
       }
     }
     if (h === 'claude' && !want('guard') && want('agents')) {
@@ -409,6 +420,8 @@ export function apply(opts: Options, steps: Step[], manifest: Manifest, env: Env
 
 const USAGE = `Usage: node scripts/install-agents.ts <command> [options]
 
+Manages one team per run: --plugin engineering-team (default) or animation-studio.
+
 Commands:
   detect      show which harnesses are installed
   install     install the team (idempotent; also updates what it installed before)
@@ -418,14 +431,15 @@ Commands:
   uninstall   delete managed files that were not changed locally
 
 Options:
+  --plugin NAME       the team: engineering-team (default) or animation-studio
   --harness H[,H]     opencode, claude, codex, all, or auto (default: auto = detected)
   --scope S           global (default) or project
   --project DIR       project root for --scope project (default: the current git repository)
   --agents A[,A]      only these agents (default: all; commands follow their agent)
   --components C[,C]  agents, commands, skills, guard, profiles (default: all that apply)
   --config FILE       models per harness and agent (JSON; see README). Default:
-                      ~/.config/engineering-team/config.json (global) or
-                      <project>/.engineering-team/models.json (project), if present
+                      ~/.config/<plugin>/config.json (global) or
+                      <project>/.<plugin>/models.json (project), if present
   --dry-run           print the plan; change nothing
   --force             overwrite or delete managed files changed since installation
                       (never files the installer does not manage)
@@ -440,7 +454,7 @@ export function parseArgs(argv: string[], cwd: string): Options {
   if (!['detect', 'install', 'update', 'list', 'uninstall'].includes(cmd)) throw new UsageError(`unknown command '${cmd}'\n\n${USAGE}`);
   const o: Options = {
     command: cmd as Options['command'], harnesses: 'auto', scope: 'global', project: '', agents: null, components: null,
-    config: null, dryRun: false, force: false, skipConflicts: false,
+    config: null, dryRun: false, force: false, skipConflicts: false, plugin: null,
   };
   let project: string | null = null;
   const value = (i: number) => {
@@ -466,6 +480,11 @@ export function parseArgs(argv: string[], cwd: string): Options {
       if (v !== 'global' && v !== 'project') throw new UsageError(`--scope must be global or project`);
       o.scope = v;
     } else if (a === '--project') project = value(i++);
+    else if (a === '--plugin') {
+      const v = value(i++);
+      if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(v)) throw new UsageError(`--plugin: '${v}' is not a plugin name`);
+      o.plugin = v;
+    }
     else if (a === '--agents') o.agents = value(i++).split(',');
     else if (a === '--components') {
       const cs = value(i++).split(',');
@@ -496,7 +515,8 @@ export interface Result {
   out: string[];
 }
 
-export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DIR): Result {
+// run: pluginDir is the team to manage; --plugin NAME selects plugins/<NAME> instead.
+export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DIR, pluginsRoot = PLUGINS_ROOT): Result {
   const out: string[] = [];
   let o: Options;
   try {
@@ -505,13 +525,26 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     if (e instanceof UsageError) return { code: e.message === USAGE ? (argv[0] ? 0 : 2) : 2, out: [e.message] };
     throw e;
   }
+  if (o.plugin) {
+    pluginDir = join(pluginsRoot, o.plugin);
+    if (!existsSync(join(pluginDir, 'definitions'))) {
+      const known = readdirSync(pluginsRoot).filter((p) => existsSync(join(pluginsRoot, p, 'definitions'))).sort();
+      return { code: 2, out: [`unknown plugin '${o.plugin}' (plugins with agents: ${known.join(', ')})`] };
+    }
+  }
+  let plugin: string;
+  try {
+    plugin = loadTeamConfig(pluginDir).plugin;
+  } catch (e) {
+    return { code: 1, out: [(e as Error).message] };
+  }
   const det = detect(env);
   if (o.command === 'detect') {
     for (const d of det) out.push(`${d.harness.padEnd(9)} ${d.binary ? `binary: ${d.binary}` : 'binary: not found'}; config: ${d.config ? harnessRoot(d.harness, 'global', '', env) : 'none'}`);
     if (det.some((d) => d.binary && !d.config)) out.push('(a harness with a binary but no config directory is still installable: pass --harness explicitly)');
     return { code: 0, out };
   }
-  const mpath = manifestPath(o.scope, o.project, env);
+  const mpath = manifestPath(o.scope, o.project, env, plugin);
   const manifest = readManifest(mpath);
   let harnesses: Harness[];
   if (o.harnesses === 'all') harnesses = [...HARNESSES];
@@ -553,7 +586,7 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     }
     let models: ModelsConfig;
     try {
-      models = loadModels(o.config ?? defaultConfig(o.scope, o.project, env), team);
+      models = loadModels(o.config ?? defaultConfig(o.scope, o.project, env, plugin), team);
     } catch (e) {
       return { code: 2, out: [(e as Error).message] };
     }

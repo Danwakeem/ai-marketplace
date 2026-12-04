@@ -263,15 +263,54 @@ export function parseCommand(path: string, label = path): CommandDef {
   return def;
 }
 
+// Per-plugin settings from definitions/team.yaml. Every field is optional; the defaults
+// are the engineering team's, so a plugin without team.yaml behaves exactly as before.
+export interface TeamConfig {
+  plugin: string; // plugin name: Claude Code namespace, guard directory, installer manifest directory
+  title: string; // human title used in generated reports
+  codex_prefix: string; // Codex agent and profile names are '<codex_prefix><id>'
+}
+
 export interface Team {
   agents: AgentDef[];
   commands: CommandDef[];
+  config: TeamConfig;
 }
 
-// harnessName: an agent's local name in a harness. Codex defaults to 'team-<id>' so the
-// team never replaces Codex's built-in agents (default, worker, explorer).
-export function harnessName(a: Pick<AgentDef, 'id' | 'harness'>, h: Harness): string {
-  return a.harness[h]?.name ?? (h === 'codex' ? `team-${a.id}` : a.id);
+export const DEFAULT_TEAM_CONFIG: TeamConfig = { plugin: 'engineering-team', title: 'Engineering team', codex_prefix: 'team-' };
+
+// loadTeamConfig: definitions/team.yaml, validated. Cheap: no agent parsing.
+export function loadTeamConfig(pluginDir: string): TeamConfig {
+  const file = join(pluginDir, 'definitions', 'team.yaml');
+  const fallbackName = basename(pluginDir);
+  if (!existsSync(file)) {
+    return fallbackName === DEFAULT_TEAM_CONFIG.plugin
+      ? { ...DEFAULT_TEAM_CONFIG }
+      : { plugin: fallbackName, title: fallbackName, codex_prefix: DEFAULT_TEAM_CONFIG.codex_prefix };
+  }
+  let raw: Yaml;
+  try {
+    raw = parseYaml(readFileSync(file, 'utf8'));
+  } catch (e) {
+    throw new DefinitionError(`definitions/team.yaml: ${(e as Error).message}`);
+  }
+  if (!isObj(raw)) throw new DefinitionError('definitions/team.yaml: must be a mapping');
+  const c = new Checker('definitions/team.yaml');
+  c.keys(raw, ['plugin', 'title', 'codex_prefix'], 'team');
+  const plugin = c.str(raw, 'plugin', 'team');
+  if (plugin && !ID.test(plugin)) c.err(`plugin '${plugin}' must be lowercase kebab-case`);
+  const title = c.str(raw, 'title', 'team');
+  const codex_prefix = c.str(raw, 'codex_prefix', 'team');
+  if (codex_prefix && !/^[a-z0-9]+(-[a-z0-9]+)*-$/.test(codex_prefix)) c.err(`codex_prefix '${codex_prefix}' must be kebab-case ending in '-'`);
+  if (c.errors.length) throw new DefinitionError(c.errors.join('\n'));
+  return { plugin, title, codex_prefix };
+}
+
+// harnessName: an agent's local name in a harness. Codex defaults to '<codex_prefix><id>'
+// ('team-<id>' for the engineering team) so a team never replaces Codex's built-in agents
+// (default, worker, explorer).
+export function harnessName(a: Pick<AgentDef, 'id' | 'harness'>, h: Harness, codexPrefix = DEFAULT_TEAM_CONFIG.codex_prefix): string {
+  return a.harness[h]?.name ?? (h === 'codex' ? `${codexPrefix}${a.id}` : a.id);
 }
 
 // Cross-definition checks: delegation targets exist, skills exist, placeholders resolve.
@@ -279,6 +318,7 @@ export function validateTeam(team: Team, skillIds: string[]): string[] {
   const errors: string[] = [];
   const ids = new Set(team.agents.map((a) => a.id));
   const names = new Map<string, string>();
+  const prefix = team.config?.codex_prefix ?? DEFAULT_TEAM_CONFIG.codex_prefix;
   for (const a of team.agents) {
     for (const d of a.delegates_to) {
       if (!ids.has(d) && !(BUILTIN_AGENTS as readonly string[]).includes(d)) {
@@ -294,7 +334,7 @@ export function validateTeam(team: Team, skillIds: string[]): string[] {
       }
     }
     for (const h of HARNESSES) {
-      const n = harnessName(a, h);
+      const n = harnessName(a, h, prefix);
       const key = `${h}:${n}`;
       if (names.has(key)) errors.push(`${a.file}: ${h} name '${n}' is also used by ${names.get(key)}`);
       names.set(key, a.file);
@@ -312,6 +352,7 @@ export function validateTeam(team: Team, skillIds: string[]): string[] {
 
 export function loadTeam(pluginDir: string): Team {
   const dir = join(pluginDir, 'definitions');
+  const config = loadTeamConfig(pluginDir);
   const errors: string[] = [];
   const agents: AgentDef[] = [];
   const commands: CommandDef[] = [];
@@ -335,7 +376,7 @@ export function loadTeam(pluginDir: string): Team {
     }
   }
   if (errors.length) throw new DefinitionError(errors.join('\n'));
-  const team = { agents, commands };
+  const team: Team = { agents, commands, config };
   const skillsDir = join(pluginDir, 'skills');
   const skillIds = existsSync(skillsDir) ? readdirSync(skillsDir).filter((s) => existsSync(join(skillsDir, s, 'SKILL.md'))) : [];
   const cross = validateTeam(team, skillIds);

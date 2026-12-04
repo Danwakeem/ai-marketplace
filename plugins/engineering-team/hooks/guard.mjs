@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// engineering-team guard for Claude Code (PreToolUse hook).
+// Agent guard for Claude Code (PreToolUse hook): engineering-team, and every plugin
+// generated from canonical definitions (scripts/generate-agents.ts copies this file).
 //
 // Claude Code has no per-subagent path or command rules, so this hook enforces the
 // rules from the canonical agent definitions (compiled into policies.json):
@@ -135,7 +136,8 @@ function pathResources(root, cwd, p) {
 const STRENGTH = { allow: 0, ask: 1, deny: 2 };
 
 // evaluate: the decision for one hook input under one agent's policy.
-export function evaluate(policy, input, env = process.env) {
+// prefix: the plugin's agent namespace ('engineering-team:'), from policies.json.
+export function evaluate(policy, input, env = process.env, prefix = env.ENGINEERING_TEAM_PLUGIN_PREFIX ?? 'engineering-team:') {
   const tool = input.tool_name;
   const ti = input.tool_input || {};
   const root = resolve(env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
@@ -181,7 +183,6 @@ export function evaluate(policy, input, env = process.env) {
     }
     case 'Agent':
     case 'Task': {
-      const prefix = env.ENGINEERING_TEAM_PLUGIN_PREFIX ?? 'engineering-team:';
       let target = String(ti.subagent_type || '');
       if (target.startsWith(prefix)) target = target.slice(prefix.length);
       if (!(policy.delegates || []).includes(target)) {
@@ -216,8 +217,9 @@ function main(argv) {
     if (argv[i] === '--policy') policyPath = argv[++i];
     else if (argv[i] === '--agent') explicit = argv[++i];
   }
+  let label = 'agent';
   const fail = (msg) => {
-    process.stderr.write(`engineering-team guard: ${msg}\n`);
+    process.stderr.write(`${label} guard: ${msg}\n`);
     process.exit(2); // exit 2 blocks the tool call
   };
   if (!policyPath) fail('missing --policy');
@@ -228,6 +230,8 @@ function main(argv) {
   } catch (e) {
     fail(`cannot read ${policyPath}: ${e.message}`);
   }
+  if (typeof policies?.plugin_prefix === 'string' && /^[a-z0-9-]+:$/.test(policies.plugin_prefix)) label = policies.plugin_prefix.slice(0, -1);
+  else fail(`${policyPath}: missing or invalid plugin_prefix`);
   try {
     input = JSON.parse(readFileSync(0, 'utf8'));
   } catch (e) {
@@ -236,13 +240,13 @@ function main(argv) {
   if (explicit && !policies.agents[explicit]) fail(`no policy for agent '${explicit}' in ${policyPath}`);
   const agent = agentFor(policies, input, explicit);
   if (!agent) process.exit(0);
-  const { effect, reason } = evaluate(policies.agents[agent], input);
+  const { effect, reason } = evaluate(policies.agents[agent], input, process.env, policies.plugin_prefix);
   if (effect === 'allow') process.exit(0);
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: effect,
-      permissionDecisionReason: `engineering-team (${agent}): ${reason}`,
+      permissionDecisionReason: `${label} (${agent}): ${reason}`,
     },
   }) + '\n');
   process.exit(0);

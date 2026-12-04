@@ -1,0 +1,103 @@
+# Example registry entries for production/providers.yaml (models: section).
+# Checked 2026-12-04 against the providers' public documentation and model listings.
+# Endpoint ids, input fields, limits and especially prices change: re-verify each entry on the
+# provider's model page before use, set pricing from the provider's current price list, and
+# update `verified`. Prices are left unknown on purpose: never guess them.
+#
+# fal: model list and schemas: GET https://api.fal.ai/v1/models?q=<name>&expand=openapi-3.0
+#      prices: GET https://api.fal.ai/v1/models/pricing?endpoint_id=<endpoint> (needs FAL_KEY)
+# OpenRouter: video models: GET https://openrouter.ai/api/v1/videos/models
+#             image models: GET https://openrouter.ai/api/v1/images/models
+
+kling-i2v:
+  provider: fal
+  endpoint: kling/v4/image-to-video
+  kind: video
+  capabilities: [image-to-video, first-last-frame]
+  inputs:
+    first_frame: {field: start_image_url}
+    last_frame: {field: end_image_url}
+    intermediate_frame: {field: middle_image_urls, max: 3}
+  params: {duration_s: "duration:string", resolution: resolution}
+  output_paths: [video.url]
+  limits: {min_duration_s: 3, max_duration_s: 30, resolutions: [720p, 1080p, 4k]}
+  pricing: {per: unknown, usd: null, source: "look up: fal pricing API"}
+  verified: "2026-12-04 fal OpenAPI schema (start_image_url required; end_image_url, middle_image_urls optional; duration 3-30)"
+
+seedance-i2v:
+  provider: fal
+  endpoint: bytedance/seedance-2.5/us/image-to-video
+  kind: video
+  capabilities: [image-to-video, first-last-frame]
+  inputs:
+    first_frame: {field: image_url}
+    last_frame: {field: end_image_url}
+  params: {duration_s: "duration:string"}
+  fixed: {generate_audio: false}
+  output_paths: [video.url]
+  limits: {min_duration_s: 4, max_duration_s: 30}
+  pricing: {per: unknown, usd: null, source: "look up: fal pricing API"}
+  verified: "2026-12-04 fal OpenAPI schema (image_url required, end_image_url optional, duration auto or 4-30)"
+
+veo-fast-i2v:
+  provider: fal
+  endpoint: fal-ai/veo3.1/fast/image-to-video
+  kind: video
+  capabilities: [image-to-video]
+  inputs:
+    first_frame: {field: image_url}
+  params: {duration_s: "duration:string", resolution: resolution}
+  fixed: {generate_audio: false}
+  output_paths: [video.url]
+  limits: {durations_s: [4, 6, 8]}
+  pricing: {per: unknown, usd: null, source: "look up: fal pricing API"}
+  verified: "2026-12-04 fal OpenAPI schema (prompt and image_url required; duration 4s/6s/8s, sent as e.g. '8s': check the enum and adjust the cast)"
+  notes: No end-frame input. The duration enum uses an 's' suffix; map it with fixed or --param if the plain number is rejected.
+
+sync-lipsync:
+  provider: fal
+  endpoint: fal-ai/sync-lipsync/v3
+  kind: video
+  capabilities: [lip-sync]
+  inputs:
+    source_video: {field: video_url}
+    audio: {field: audio_url}
+  params: {}
+  fixed: {sync_mode: cut_off}
+  output_paths: [video.url]
+  pricing: {per: unknown, usd: null, source: "look up: fal pricing API"}
+  verified: "2026-12-04 fal OpenAPI schema (video_url and audio_url required; sync_mode cut_off|loop|bounce|silence|remap)"
+
+elevenlabs-tts:
+  provider: fal
+  endpoint: elevenlabs/tts/eleven-v4
+  kind: audio
+  capabilities: [text-to-speech]
+  params: {text: text, voice: voice}
+  output_paths: [audio.url]
+  pricing: {per: unknown, usd: null, source: "look up: fal pricing API (often per character)"}
+  verified: "2026-12-04 fal OpenAPI schema (text required; voice, stability, similarity_boost optional)"
+
+openrouter-video:
+  provider: openrouter
+  endpoint: "<author>/<slug> from GET /api/v1/videos/models"
+  kind: video
+  capabilities: [text-to-video, image-to-video, first-last-frame]
+  inputs:
+    first_frame: {}
+    last_frame: {}
+    reference_image: {max: 4}
+  params: {duration_s: "duration:int", aspect_ratio: aspect_ratio, resolution: resolution, seed: seed}
+  pricing: {per: unknown, usd: null, source: "the model's endpoint pricing on OpenRouter; usage.cost is recorded per job"}
+  verified: "2026-12-04 OpenRouter video API docs (frame_images with first_frame/last_frame; input_references; supported_frame_images per model). Whether frames and references combine depends on the model."
+
+openrouter-image:
+  provider: openrouter
+  endpoint: "<author>/<slug> from GET /api/v1/images/models"
+  kind: image
+  capabilities: [text-to-image, multi-reference]
+  inputs:
+    reference_image: {max: 16}
+  params: {count: "n:int", aspect_ratio: aspect_ratio, resolution: resolution, seed: seed}
+  pricing: {per: unknown, usd: null, source: "the model's endpoint pricing on OpenRouter; usage.cost is recorded per job"}
+  verified: "2026-12-04 OpenRouter image API docs (POST /api/v1/images, input_references up to 16, b64_json)"

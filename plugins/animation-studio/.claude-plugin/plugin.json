@@ -1,0 +1,13 @@
+{
+  "name": "animation-studio",
+  "version": "0.1.0",
+  "description": "A portable AI animation studio (director, storyboard artist, art director, cinematographer, animator, continuity supervisor, editor) with shot contracts, budget-enforced generation, owner approvals and file-based production state.",
+  "author": {
+    "name": "Danwakeem",
+    "url": "https://github.com/Danwakeem"
+  },
+  "homepage": "https://github.com/Danwakeem/ai-marketplace",
+  "repository": "https://github.com/Danwakeem/ai-marketplace",
+  "license": "Unlicense",
+  "keywords": ["agents", "subagents", "animation", "video-generation", "film", "storyboard", "ffmpeg"]
+}

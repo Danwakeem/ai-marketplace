@@ -1,0 +1,1396 @@
+{
+  "version": 1,
+  "plugin_prefix": "animation-studio:",
+  "agents": {
+    "animator": {
+      "delegates": [],
+      "ask_user": false,
+      "rules": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/scenes/*/shots/*/shot.yaml",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/scenes/*/shots/*/prompts/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/scenes/*/shots/*/motion/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/proposals/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*.scratch/*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio request *",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/production.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/providers.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/schemas/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*/takes/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/exports/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*scripts/studio*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.animation-studio/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*ledger adjust*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*--not-submitted*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "printenv*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push -f*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * -f*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "art-director": {
+      "delegates": [],
+      "ask_user": false,
+      "rules": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/STYLE_GUIDE.md",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/assets/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/scenes/*/shots/*/references/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/proposals/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*.scratch/*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio generate *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio request *",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/production.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/providers.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/schemas/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*/takes/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/exports/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*scripts/studio*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.animation-studio/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*ledger adjust*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*--not-submitted*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "printenv*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push -f*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * -f*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "cinematographer": {
+      "delegates": [],
+      "ask_user": false,
+      "rules": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/scenes/*/shots/*/shot.yaml",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/scenes/*/shots/*/keyframes/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/scenes/*/shots/*/references/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/scenes/*/shots/*/motion/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/proposals/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*.scratch/*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio generate *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio request *",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/production.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/providers.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/schemas/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*/takes/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/exports/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*scripts/studio*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.animation-studio/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*ledger adjust*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*--not-submitted*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "printenv*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push -f*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * -f*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "continuity-supervisor": {
+      "delegates": [],
+      "ask_user": false,
+      "rules": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/scenes/*/shots/*/reviews/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*.scratch/*",
+          "effect": "allow"
+        },
+        {
+          "action": "outside_project",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio generate*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio request*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio take*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio keyframe*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio reference*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio asset*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio promote*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio spec*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio shot*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio render*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio jobs reconcile*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio jobs cancel*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "rm *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "mv *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git commit*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git checkout*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git restore*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git reset*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/production.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/providers.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/schemas/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*/takes/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/exports/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*scripts/studio*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.animation-studio/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*ledger adjust*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*--not-submitted*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "printenv*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push -f*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * -f*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "director": {
+      "delegates": [
+        "storyboard-artist",
+        "art-director",
+        "cinematographer",
+        "animator",
+        "continuity-supervisor",
+        "editor",
+        "Explore"
+      ],
+      "ask_user": true,
+      "rules": [
+        {
+          "action": "edit",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/production.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/providers.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/schemas/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*/takes/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/exports/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*scripts/studio*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.animation-studio/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*ledger adjust*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*--not-submitted*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "printenv*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push -f*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * -f*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "editor": {
+      "delegates": [],
+      "ask_user": false,
+      "rules": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/edits/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/audio/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/titles/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/proposals/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*.scratch/*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio generate *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio request *",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/production.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/providers.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/schemas/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*/takes/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/exports/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*scripts/studio*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.animation-studio/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*ledger adjust*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*--not-submitted*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "printenv*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push -f*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * -f*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "storyboard-artist": {
+      "delegates": [],
+      "ask_user": false,
+      "rules": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/script.md",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/scenes/*/scene.yaml",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/scenes/*/shots/*/shot.yaml",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/scenes/*/storyboard/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/scenes/*/shots/*/references/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/proposals/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*.scratch/*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio generate *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio request *",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/production.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/providers.yaml",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/schemas/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*/takes/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*production/exports/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*scripts/studio*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.animation-studio/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*studio deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs approve*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*cli.mjs deny*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*ledger adjust*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*--not-submitted*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/approvals/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*production/ledger/*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*.env *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "printenv*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push -f*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * -f*",
+          "effect": "deny"
+        }
+      ]
+    }
+  }
+}

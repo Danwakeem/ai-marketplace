@@ -1,0 +1,4 @@
+# Asset catalog: versions are immutable; canonical status needs an approved asset request.
+# Managed with scripts/studio asset add|version and scripts/studio request asset.
+schema: animation-studio/catalog@1
+assets: {}

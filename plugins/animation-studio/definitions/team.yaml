@@ -1,0 +1,4 @@
+# Per-plugin settings for scripts/generate-agents.ts and scripts/install-agents.ts.
+plugin: animation-studio
+title: Animation studio
+codex_prefix: studio-

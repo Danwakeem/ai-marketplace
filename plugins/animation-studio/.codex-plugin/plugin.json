@@ -1,0 +1,26 @@
+{
+  "name": "animation-studio",
+  "version": "0.1.0",
+  "description": "A portable AI animation studio (director, storyboard artist, art director, cinematographer, animator, continuity supervisor, editor) with shot contracts, budget-enforced generation, owner approvals and file-based production state.",
+  "author": {
+    "name": "Danwakeem",
+    "url": "https://github.com/Danwakeem"
+  },
+  "homepage": "https://github.com/Danwakeem/ai-marketplace",
+  "repository": "https://github.com/Danwakeem/ai-marketplace",
+  "keywords": ["agents", "subagents", "animation", "video-generation", "film", "storyboard", "ffmpeg"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Animation Studio",
+    "shortDescription": "Director-led AI animation production with shot contracts and budget controls",
+    "longDescription": "Skills for producing animated films with AI media models: set up a production workspace (manifests, schemas, budget ledger, approvals, the scripts/studio tooling), plan and direct, storyboard, design, shoot keyframes, block motion, generate within approved budgets, review continuity, edit and export, and resume from the files. Codex plugins cannot ship agents: install the studio's Codex agents and profiles with scripts/install-agents.ts --plugin animation-studio from the marketplace repository.",
+    "developerName": "Danwakeem",
+    "category": "Productivity",
+    "capabilities": ["Interactive", "Write"],
+    "websiteURL": "https://github.com/Danwakeem/ai-marketplace",
+    "defaultPrompt": [
+      "Set up an animation production in this repository",
+      "Resume as the animation-studio director"
+    ]
+  }
+}

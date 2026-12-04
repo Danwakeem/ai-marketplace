@@ -1,0 +1,16 @@
+# The main cut. Clips reference shots; `take: approved` (the default) uses each shot's
+# approved take, so nothing unapproved can slip in. Owned by the editor.
+schema: animation-studio/timeline@1
+id: main
+title: "@@TITLE@@"
+output:
+  resolution: 1920x1080
+  fps: 24
+  video_codec: libx264
+  crf: 18
+  pix_fmt: yuv420p
+  audio_codec: aac
+  audio_rate: 48000
+video: []
+audio: []
+subtitles: null

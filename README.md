@@ -11,8 +11,11 @@ A bunch of AI agent skills and plugins I want to use across computers. One repo,
 | --- | --- |
 | [`github-agent-identity`](plugins/github-agent-identity/skills/github-agent-identity/SKILL.md) | Gives a repo's AI agents their own GitHub App bot identity: commits, pushes, PRs and merges are attributed to `<app>[bot]`, tokens are repo-scoped and last 1 hour, and the bot can't bypass branch protection. |
 | [`engineering-team`](#engineering-team) | A portable AI engineering team (executive, architect, worker, reviewer) and its operating model: task contracts, one worktree and PR per task, independent verification, and handoff through repository records. Works with OpenCode, Claude Code and Codex. |
+| [`animation-studio`](#animation-studio) | A portable AI animation studio (director, storyboard artist, art director, cinematographer, animator, continuity supervisor, editor) that produces animated films with you: shot contracts, owner approvals, budget-enforced generation through configurable media providers, independent continuity review, reproducible FFmpeg edits, and file-based production state. Works with OpenCode, Claude Code and Codex. |
 
 Skills in `engineering-team`: [`work-contract`](plugins/engineering-team/skills/work-contract/SKILL.md), [`engineering-team-setup`](plugins/engineering-team/skills/engineering-team-setup/SKILL.md), [`engineering-team-resume`](plugins/engineering-team/skills/engineering-team-resume/SKILL.md).
+
+Skills in `animation-studio`: [`animation-studio-setup`](plugins/animation-studio/skills/animation-studio-setup/SKILL.md), [`animation-studio-resume`](plugins/animation-studio/skills/animation-studio-resume/SKILL.md), [`studio-direction`](plugins/animation-studio/skills/studio-direction/SKILL.md), [`studio-storyboarding`](plugins/animation-studio/skills/studio-storyboarding/SKILL.md), [`studio-design`](plugins/animation-studio/skills/studio-design/SKILL.md), [`studio-assets`](plugins/animation-studio/skills/studio-assets/SKILL.md), [`studio-cinematography`](plugins/animation-studio/skills/studio-cinematography/SKILL.md), [`studio-motion-blocking`](plugins/animation-studio/skills/studio-motion-blocking/SKILL.md), [`studio-providers`](plugins/animation-studio/skills/studio-providers/SKILL.md), [`studio-generation`](plugins/animation-studio/skills/studio-generation/SKILL.md), [`studio-continuity`](plugins/animation-studio/skills/studio-continuity/SKILL.md), [`studio-editing`](plugins/animation-studio/skills/studio-editing/SKILL.md), [`studio-budget`](plugins/animation-studio/skills/studio-budget/SKILL.md).
 
 ## Install skills
 
@@ -26,7 +29,7 @@ npx skills add Danwakeem/ai-marketplace
 npx skills add Danwakeem/ai-marketplace --skill github-agent-identity -a opencode -g
 ```
 
-`npx skills` distributes skills only, not agents. For the engineering team's agents, see below.
+`npx skills` distributes skills only, not agents. For the engineering team's and the animation studio's agents, see below.
 
 ### Claude Code
 
@@ -34,6 +37,7 @@ npx skills add Danwakeem/ai-marketplace --skill github-agent-identity -a opencod
 /plugin marketplace add Danwakeem/ai-marketplace
 /plugin install github-agent-identity@danwakeem-ai-marketplace
 /plugin install engineering-team@danwakeem-ai-marketplace
+/plugin install animation-studio@danwakeem-ai-marketplace
 ```
 
 ### Codex
@@ -293,6 +297,39 @@ Not tested, or limited:
 
 ---
 
+## Animation studio
+
+The animation studio is a director-led team that makes animated films with you, defined once
+and generated for OpenCode, Claude Code and Codex by the same generator and installer as the
+engineering team. You decide the story, the look, the money and every approval; the agents plan,
+design, shoot keyframes, generate takes within approved limits, review continuity independently
+and edit. Everything lives in `production/` in your repository, so a production resumes from
+the files on any machine and in any harness.
+
+```bash
+node scripts/install-agents.ts install --plugin animation-studio --harness opencode
+# then, in an empty git repository, start OpenCode with the `director` agent and say:
+#   "Set up an animation production in this repository."
+```
+
+- **Agents:** `director` (main agent), `storyboard-artist`, `art-director`, `cinematographer`,
+  `animator`, `continuity-supervisor` (reviewer family), `editor`.
+- **Tooling** shipped into each production (`scripts/studio`, Node built-ins only): `status`,
+  `check`, `cost`, `render`, generation with estimates, reservations and attempt limits,
+  approvals, reviews, animatics. The setup skill's `studio-scaffold.mjs` initializes a production.
+- **Controls the tooling enforces:** no paid job without an approved budget and an approved
+  shot spec; per-shot spend and attempt caps; no duplicate submissions after an interruption;
+  owner approvals confirmed on the owner's terminal; immutable, hash-pinned takes, assets and
+  approvals; renders that never substitute unapproved footage.
+- **Providers:** a per-production capability registry (`production/providers.yaml`) with thin
+  adapters for a free offline mock, fal and OpenRouter. Model ids live only there.
+
+Full documentation, the walkthrough for a first production in OpenCode, provider configuration,
+media sharing across machines, harness support and limitations:
+[plugins/animation-studio/README.md](plugins/animation-studio/README.md).
+
+---
+
 ## Layout
 
 ```text
@@ -304,7 +341,8 @@ plugins/<plugin>/
   .codex-plugin/plugin.json          # Codex plugin manifest
   skills/<skill>/SKILL.md            # the skill (plus any scripts/, templates/, references/)
 plugins/engineering-team/            # also definitions/, generated agents, hooks/ (see above)
-scripts/                             # generate-agents.ts, install-agents.ts, check
+plugins/animation-studio/            # same shape; definitions/team.yaml names the plugin and Codex prefix
+scripts/                             # generate-agents.ts, install-agents.ts (--plugin), check
 tests/                               # node --test suites and the end-to-end lifecycle test
 ```
 

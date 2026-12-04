@@ -1,0 +1,39 @@
+# Production settings. The owner decides everything in this file; agents propose changes.
+schema: animation-studio/production@1
+id: @@PROJECT@@
+title: "@@TITLE@@"
+logline: ""
+format:
+  aspect_ratio: "16:9"
+  resolution: 1920x1080
+  fps: 24
+budget:
+  currency: USD
+  # The ceiling the director proposes. It does not authorize spending: only budget requests
+  # the owner approves (scripts/studio approve) add money to the ledger.
+  planned_usd: 0
+  # Largest estimate for one image or audio job outside a shot spec (designs, keyframes, voice).
+  loose_job_limit_usd: 0.25
+  # Reserved per job when a model has no price in providers.yaml; null refuses unpriced models.
+  unknown_cost_reserve_usd: null
+defaults:
+  max_attempts: 3
+  max_parallel_jobs: 2
+generation:
+  # dry-run records takes without contacting any provider. The owner switches to live.
+  mode: dry-run
+  # Providers agents may use. The owner adds paid providers here.
+  allowed_providers: [mock]
+review:
+  # Optional: run the continuity review in another harness or model family, e.g.
+  # "opencode run --agent continuity-supervisor".
+  command: null
+media:
+  # How large media is shared across machines: none, git-lfs, rclone or other (see README).
+  store: none
+  remote: null
+  max_download_mb: 2048
+approvals:
+  # false: approvals are confirmed by typing on the owner's terminal (recommended).
+  # true: `scripts/studio approve R-NNNN --yes` also works without a terminal.
+  allow_flag: false
