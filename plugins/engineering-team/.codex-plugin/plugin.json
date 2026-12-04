@@ -1,0 +1,26 @@
+{
+  "name": "engineering-team",
+  "version": "0.1.0",
+  "description": "A portable AI engineering team (executive, architect, worker, reviewer) with task contracts, independent verification, PR-based delivery and repository-based handoff.",
+  "author": {
+    "name": "Danwakeem",
+    "url": "https://github.com/Danwakeem"
+  },
+  "homepage": "https://github.com/Danwakeem/ai-marketplace",
+  "repository": "https://github.com/Danwakeem/ai-marketplace",
+  "keywords": ["agents", "subagents", "engineering", "code-review", "workflow", "handoff"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Engineering Team",
+    "shortDescription": "Executive, architect, worker and reviewer agents with task contracts",
+    "longDescription": "Skills for the engineering team's operating model: set up a repository (work tracking, decision records, task-contract tooling, CI), write and verify task contracts, and resume as the executive from repository records. Codex plugins cannot ship agents: install the team's Codex agents and profiles with scripts/install-agents.ts from the marketplace repository.",
+    "developerName": "Danwakeem",
+    "category": "Developer Tools",
+    "capabilities": ["Interactive", "Write"],
+    "websiteURL": "https://github.com/Danwakeem/ai-marketplace",
+    "defaultPrompt": [
+      "Set up the engineering team in this repository",
+      "Resume as the engineering-team executive"
+    ]
+  }
+}

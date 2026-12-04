@@ -1,0 +1,311 @@
+#!/usr/bin/env bash
+# Install the engineering team's project scaffolding into a git repository,
+# without ever overwriting or deleting a file it does not manage.
+#
+#   seed files     (AGENTS.md, work/*.md, decision index, config, scripts/ci-project, ...)
+#                  are created only when absent and then belong to the project;
+#   managed files  (scripts/work-check, ci-local, team-status and their tests,
+#                  work/templates/*) are recorded with their sha256 in
+#                  .engineering-team/managed.lock; --update replaces one only if it
+#                  is unchanged since it was installed.
+# Existing files are never modified: the report lists what to integrate by hand.
+# Must run on bash 3.2: no associative arrays, mapfile or ${var,,}.
+set -u
+export LC_ALL=C
+
+usage() {
+  cat <<'EOF'
+Usage: scaffold [--target DIR] [--dry-run] [--update | --status]
+                [--decisions-dir DIR] [--with-workflow]
+
+  --target DIR         repository to set up (default: the current git repository)
+  --dry-run            print what would happen; change nothing
+  --update             also update managed files that are unchanged since they
+                       were installed (files you changed are reported, not touched)
+  --status             report the state of the managed files; change nothing
+  --decisions-dir DIR  where decision records live (default: an existing
+                       docs/decisions, docs/adr, doc/adr, adr or
+                       docs/architecture/decisions, else docs/decisions)
+  --with-workflow      also create .github/workflows/engineering-team.yml
+
+Report lines: create, keep (exists; left alone), unchanged, update, outdated,
+adopt (identical file now managed), conflict (left alone), missing, modified,
+integrate (manual step).
+Exit codes: 0 ok, 1 conflicts (files left untouched that differ from the
+templates), 2 usage error
+EOF
+}
+
+die() {
+  echo "scaffold: $*" >&2
+  exit 2
+}
+
+here=$(cd "$(dirname "$0")" && pwd)
+templates=$(cd "$here/../templates" && pwd) || die "templates directory not found next to $here"
+
+target='' dry=0 mode=install decisions='' workflow=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --target)
+      [ $# -ge 2 ] && [ -n "$2" ] || die "--target needs a directory"
+      target=$2
+      shift
+      ;;
+    --decisions-dir)
+      [ $# -ge 2 ] && [ -n "$2" ] || die "--decisions-dir needs a directory"
+      decisions=$2
+      shift
+      ;;
+    --dry-run) dry=1 ;;
+    --update) [ "$mode" = install ] || die "--update and --status are exclusive"; mode=update ;;
+    --status) [ "$mode" = install ] || die "--update and --status are exclusive"; mode=status ;;
+    --with-workflow) workflow=1 ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      usage >&2
+      die "unknown argument '$1'"
+      ;;
+  esac
+  shift
+done
+
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+if [ -n "$target" ]; then
+  [ -d "$target" ] || die "not a directory: '$target'"
+  root=$(git -C "$target" rev-parse --show-toplevel 2>/dev/null) || die "not a git repository: '$target' (run git init first)"
+else
+  root=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git repository (run git init first, or pass --target)"
+fi
+cd "$root" || die "cannot enter $root"
+
+case $decisions in
+  /* | *..* | .engineering-team* | .git | .git/*) die "--decisions-dir must be a relative path inside the repository" ;;
+esac
+detected=''
+if [ -z "$decisions" ]; then
+  for d in docs/decisions docs/adr doc/adr adr docs/architecture/decisions; do
+    if [ -d "$d" ]; then
+      decisions=$d
+      detected=$d
+      break
+    fi
+  done
+  decisions=${decisions:-docs/decisions}
+fi
+decisions=${decisions%/}
+
+remote=origin
+if ! git remote | grep -qx origin && [ -n "$(git remote | head -n 1)" ]; then remote=$(git remote | head -n 1); fi
+main=$(git symbolic-ref --quiet --short "refs/remotes/$remote/HEAD" 2>/dev/null)
+main=${main#"$remote"/}
+[ -n "$main" ] || main=$(git symbolic-ref --quiet --short HEAD 2>/dev/null)
+main=${main:-main}
+project=${root##*/}
+today=$(date +%Y-%m-%d)
+
+if command -v sha256sum >/dev/null 2>&1; then
+  sha() { sha256sum "$1" | awk '{ print $1 }'; }
+elif command -v shasum >/dev/null 2>&1; then
+  sha() { shasum -a 256 "$1" | awk '{ print $1 }'; }
+else
+  die "need sha256sum or shasum"
+fi
+
+lock=.engineering-team/managed.lock
+tmp=$(mktemp -d) || die "cannot create a temporary directory"
+trap 'rm -rf "$tmp"' EXIT
+touch "$tmp/lock.new"
+: >"$tmp/lock.old"
+if [ -f "$lock" ]; then grep -v '^#' "$lock" >"$tmp/lock.old"; fi
+
+locked_hash() { awk -v p="$1" '{ h = $1; sub(/^[^ ]+  /, "") } $0 == p { print h; exit }' "$tmp/lock.old"; }
+
+# dest_path TEMPLATE_RELATIVE: map 'dot-x' segments to '.x' and docs/decisions to the decisions dir.
+dest_path() {
+  local p
+  p=$(printf '%s' "$1" | sed -e 's#^dot-#.#' -e 's#/dot-#/.#g')
+  case $p in
+    docs/decisions/*) p=$decisions/${p#docs/decisions/} ;;
+  esac
+  printf '%s' "$p"
+}
+
+# render SRC: the template with includes and placeholders expanded.
+render() {
+  awk -v tdir="$templates" -v project="$project" -v ddir="$decisions" -v mainb="$main" -v remote="$remote" -v today="$today" '
+    function rep(s, from, to,   out, i) {
+      out = ""
+      while ((i = index(s, from)) > 0) { out = out substr(s, 1, i - 1) to; s = substr(s, i + length(from)) }
+      return out s
+    }
+    function subst(s) {
+      s = rep(s, "@@PROJECT@@", project); s = rep(s, "@@DECISIONS_DIR@@", ddir)
+      s = rep(s, "@@MAIN_BRANCH@@", mainb); s = rep(s, "@@REMOTE@@", remote)
+      return rep(s, "@@DATE@@", today)
+    }
+    /^@@INCLUDE:[^@]+@@$/ {
+      f = substr($0, 11, length($0) - 12)
+      while ((getline line < (tdir "/" f)) > 0) print subst(line)
+      close(tdir "/" f)
+      next
+    }
+    { print subst($0) }' "$1"
+}
+
+conflicts=0
+report() { printf '%-10s %s\n' "$1" "$2"; }
+notes=''
+note() {
+  notes="$notes$1
+"
+}
+
+# is_script FILE: scripts are recognized by their shebang, not by file modes,
+# which plugin caches and skill installers do not always preserve.
+is_script() { [ "$(head -c 2 "$1" 2>/dev/null)" = '#!' ]; }
+
+write_file() { # write_file RENDERED DEST EXECUTABLE
+  [ "$dry" -eq 1 ] && return 0
+  mkdir -p "$(dirname "$2")" || die "cannot create $(dirname "$2")"
+  cp "$1" "$2" || die "cannot write $2"
+  if [ "$3" -eq 1 ]; then chmod +x "$2"; fi
+}
+
+# Seed files: create when absent, never touch afterwards.
+seed() {
+  local src=$1 rel dest exe=0
+  rel=${src#"$templates"/*/}
+  [ "${rel#workflow/}" = "$rel" ] || rel=${rel#workflow/}
+  dest=$(dest_path "$rel")
+  is_script "$src" && exe=1
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    [ "$mode" = status ] || report keep "$dest"
+    return
+  fi
+  [ "$mode" = status ] && return
+  render "$src" >"$tmp/out"
+  write_file "$tmp/out" "$dest" "$exe"
+  report create "$dest"
+}
+
+# Managed files: tracked by hash in the lock.
+managed() {
+  local src=$1 rel dest exe=0 want have locked
+  rel=${src#"$templates"/managed/}
+  dest=$(dest_path "$rel")
+  is_script "$src" && exe=1
+  render "$src" >"$tmp/out"
+  want=$(sha "$tmp/out")
+  locked=$(locked_hash "$dest")
+  if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+    if [ "$mode" = status ]; then
+      if [ -n "$locked" ]; then report missing "$dest"; else report missing "$dest  (not installed)"; fi
+      return
+    fi
+    write_file "$tmp/out" "$dest" "$exe"
+    report create "$dest"
+    printf '%s  %s\n' "$want" "$dest" >>"$tmp/lock.new"
+    return
+  fi
+  if [ -L "$dest" ] || [ ! -f "$dest" ]; then
+    report conflict "$dest  (not a regular file; left alone)"
+    conflicts=$((conflicts + 1))
+    [ -z "$locked" ] || printf '%s  %s\n' "$locked" "$dest" >>"$tmp/lock.new"
+    return
+  fi
+  have=$(sha "$dest")
+  if [ -z "$locked" ]; then
+    if [ "$have" = "$want" ]; then
+      [ "$mode" = status ] && { report unmanaged "$dest  (identical to the template; install to manage it)"; return; }
+      report adopt "$dest"
+      printf '%s  %s\n' "$want" "$dest" >>"$tmp/lock.new"
+    else
+      report conflict "$dest  (exists, not managed by scaffold, differs from the template; left alone)"
+      conflicts=$((conflicts + 1))
+    fi
+    return
+  fi
+  if [ "$have" != "$locked" ]; then
+    if [ "$have" = "$want" ]; then
+      if [ "$mode" = status ]; then report ok "$dest"; else report unchanged "$dest"; fi
+      printf '%s  %s\n' "$want" "$dest" >>"$tmp/lock.new"
+    else
+      report "$([ "$mode" = status ] && echo modified || echo conflict)" "$dest  (changed since it was installed; left alone)"
+      [ "$mode" = status ] || conflicts=$((conflicts + 1))
+      printf '%s  %s\n' "$locked" "$dest" >>"$tmp/lock.new"
+    fi
+    return
+  fi
+  if [ "$have" = "$want" ]; then
+    if [ "$mode" = status ]; then report ok "$dest"; else report unchanged "$dest"; fi
+    printf '%s  %s\n' "$want" "$dest" >>"$tmp/lock.new"
+  elif [ "$mode" = update ]; then
+    write_file "$tmp/out" "$dest" "$exe"
+    report update "$dest"
+    printf '%s  %s\n' "$want" "$dest" >>"$tmp/lock.new"
+  else
+    report outdated "$dest  (a newer template exists; run with --update)"
+    printf '%s  %s\n' "$locked" "$dest" >>"$tmp/lock.new"
+  fi
+}
+
+echo "scaffold: $root (main branch '$main', remote '$remote', decisions in '$decisions'${detected:+, detected})$([ "$dry" -eq 1 ] && echo ', dry run')"
+
+for f in $(cd "$templates" && find seed -type f | sort); do seed "$templates/$f"; done
+if [ "$workflow" -eq 1 ]; then
+  for f in $(cd "$templates" && find optional/workflow -type f | sort); do seed "$templates/$f"; done
+fi
+for f in $(cd "$templates" && find managed -type f | sort); do managed "$templates/$f"; done
+
+# Locked files whose templates no longer exist stay recorded and untouched.
+while IFS= read -r line; do
+  p=${line#*  }
+  [ -n "$p" ] || continue
+  grep -q "  $p\$" "$tmp/lock.new" || {
+    echo "$line" >>"$tmp/lock.new"
+    report retired "$p  (no longer a template; left alone)"
+  }
+done <"$tmp/lock.old"
+
+sort -k2 "$tmp/lock.new" | uniq >"$tmp/lock.sorted"
+if [ "$mode" != status ] && [ "$dry" -eq 0 ] && ! cmp -s "$tmp/lock.sorted" "$tmp/lock.old"; then
+  mkdir -p .engineering-team
+  {
+    echo "# sha256 and path of each file managed by the engineering-team scaffold. Do not edit."
+    cat "$tmp/lock.sorted"
+  } >"$lock"
+fi
+
+# Integration hints: existing files the scaffold will not modify.
+if [ -f AGENTS.md ] && ! grep -q '^## Engineering team' AGENTS.md; then
+  note "AGENTS.md exists without the team section: add $templates/snippets/agents-section.md (replace @@DECISIONS_DIR@@ and @@MAIN_BRANCH@@), keeping every existing rule"
+fi
+for f in CLAUDE.md .claude/CLAUDE.md; do
+  if [ -f "$f" ] && ! grep -q '@AGENTS.md' "$f"; then
+    note "$f exists, so Claude Code does not read AGENTS.md: add a line '@AGENTS.md' to $f"
+  fi
+done
+if [ -f .gitignore ]; then
+  for entry in .worktrees/ .scratch/; do
+    grep -qx "$entry" .gitignore || note ".gitignore lacks '$entry': append it"
+  done
+fi
+if [ -f scripts/ci-project ] && grep -q 'engineering-team: unconfigured' scripts/ci-project; then
+  note "scripts/ci-project is not configured: add the project's build, lint and test commands (or set project_checks=none in .engineering-team/config)"
+fi
+if [ "$workflow" -eq 0 ] && [ ! -f .github/workflows/engineering-team.yml ]; then
+  note "no CI workflow for scripts/ci-local: rerun with --with-workflow, or call scripts/ci-local --no-merge from the existing CI"
+fi
+if [ "$mode" != status ] && [ -n "$notes" ]; then
+  printf '%s' "$notes" | while IFS= read -r n; do report integrate "$n"; done
+fi
+
+if [ "$conflicts" -gt 0 ]; then
+  echo "scaffold: $conflicts conflict(s): those files were left untouched" >&2
+  exit 1
+fi
+echo "scaffold: done"

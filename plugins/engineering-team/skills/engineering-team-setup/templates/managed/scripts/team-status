@@ -1,0 +1,265 @@
+#!/usr/bin/env bash
+# Print the engineering team's state for a resuming executive (skill
+# engineering-team-resume): repository, task board, in-flight task branches with
+# their PRs, CI and local worktrees, and a list of things that look stalled.
+# Read-only: it fetches from the remote (unless --no-fetch) and never changes
+# files, branches or PRs. Works on a machine that has none of the worktrees:
+# in-flight tasks are read from the pushed task branches.
+# Installed by the engineering-team setup skill.
+# Must run on bash 3.2: no associative arrays, mapfile or ${var,,}.
+set -u
+export LC_ALL=C
+
+usage() {
+  cat <<'EOF'
+Usage: team-status [--no-fetch]
+
+Task branches are named t-NNNN-slug (see work/README.md, "Delivery").
+Settings come from .engineering-team/config: remote, main_branch, git_cmd, gh_cmd.
+Exit codes: 0 report printed (GitHub may have been unreachable), 2 usage error
+EOF
+}
+
+fetch=1
+case ${1-} in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  --no-fetch) fetch=0 ;;
+  '') ;;
+  *)
+    usage >&2
+    echo "team-status: unknown argument '$1'" >&2
+    exit 2
+    ;;
+esac
+
+repo=$(git rev-parse --show-toplevel 2>/dev/null) || {
+  echo "team-status: not inside a git repository" >&2
+  exit 2
+}
+cd "$repo" || exit 2
+
+# config KEY DEFAULT: a value from .engineering-team/config (key=value lines; never executed).
+config() {
+  local value=''
+  if [ -f .engineering-team/config ]; then
+    value=$(awk -v key="$1" '{ sub(/\r$/, "") }
+      /^[ \t]*(#|$)/ { next }
+      { i = index($0, "="); if (!i) next
+        k = substr($0, 1, i - 1); gsub(/^[ \t]+|[ \t]+$/, "", k)
+        if (k == key) { v = substr($0, i + 1); gsub(/^[ \t]+|[ \t]+$/, "", v); print v; exit } }' .engineering-team/config)
+  fi
+  printf '%s' "${value:-$2}"
+}
+
+remote=$(config remote origin)
+main=$(config main_branch main)
+git_cmd=$(config git_cmd git)
+gh_cmd=$(config gh_cmd gh)
+main_ref=$remote/$main
+attention=''
+flag() {
+  attention="$attention- $*
+"
+}
+
+# run_words CMD ARGS...: run a configured command that may hold several words
+# (e.g. "scripts/agent-gh"), without eval.
+run_words() {
+  local cmd=$1
+  shift
+  set -f
+  # shellcheck disable=SC2086 # split the configured command into words on purpose
+  set -- $cmd "$@"
+  set +f
+  "$@"
+}
+
+field() { # field KEY <FILE: a simple frontmatter value
+  awk -v key="$1" '{ sub(/\r$/, "") } NR == 1 { next } /^---[ \t]*$/ { exit }
+    index($0, key ":") == 1 { v = substr($0, length(key) + 2); sub(/^[ \t]+/, "", v)
+      sub(/(^|[ \t])#.*$/, "", v); sub(/[ \t]+$/, "", v); gsub(/^["\047]|["\047]$/, "", v); print v; exit }'
+}
+
+echo "== team-status =="
+echo "config:     remote=$remote main_branch=$main git_cmd=$git_cmd gh_cmd=$gh_cmd"
+echo "            merge_policy=$(config merge_policy owner) review_command=$(config review_command '(native reviewer)')"
+if [ "$fetch" -eq 1 ]; then
+  if ! run_words "$git_cmd" fetch --prune --quiet "$remote" >/dev/null 2>&1; then
+    echo "fetch:      FAILED ($git_cmd fetch $remote); the state below may be stale"
+    flag "fetching $remote failed: remote state may be stale"
+  fi
+fi
+
+echo
+echo "== repository =="
+git status -sb | head -3
+echo
+if git rev-parse --verify --quiet "$main_ref^{commit}" >/dev/null; then
+  echo "recent $main_ref:"
+  git log --oneline -12 "$main_ref"
+else
+  echo "no $main_ref: showing HEAD"
+  git log --oneline -12
+  flag "$main_ref does not exist: fetch it, or set remote and main_branch in .engineering-team/config"
+fi
+
+echo
+echo "== task board (this checkout) =="
+if [ -x scripts/work-check ]; then
+  scripts/work-check board 2>&1
+  scripts/work-check lint >/dev/null 2>&1 || flag "scripts/work-check lint fails in this checkout"
+else
+  echo "(scripts/work-check is missing)"
+fi
+
+# Open PRs: number<TAB>branch<TAB>state<TAB>title.
+prs=''
+gh_ok=1
+echo
+echo "== open pull requests =="
+# shellcheck disable=SC2016 # a gh template, not shell
+if prs=$(run_words "$gh_cmd" pr list --state open --limit 50 --json number,headRefName,isDraft,title \
+  --template '{{range .}}{{.number}}{{"\t"}}{{.headRefName}}{{"\t"}}{{if .isDraft}}draft{{else}}open{{end}}{{"\t"}}{{.title}}{{"\n"}}{{end}}' 2>"${TMPDIR:-/tmp}/team-status.$$"); then
+  if [ -n "$prs" ]; then
+    printf '%s\n' "$prs" | awk -F '\t' '{ printf "#%-5s %-6s %-30s %s\n", $1, $3, $2, $4 }'
+  else
+    echo "(none)"
+  fi
+else
+  gh_ok=0
+  echo "(unavailable: $(head -n 1 "${TMPDIR:-/tmp}/team-status.$$"))"
+  flag "GitHub is unreachable through '$gh_cmd': PR and CI state is unknown"
+  prs=''
+fi
+rm -f "${TMPDIR:-/tmp}/team-status.$$"
+
+pr_for() { # pr_for BRANCH: print the PR number for BRANCH, if any
+  printf '%s\n' "$prs" | awk -F '\t' -v b="$1" '$2 == b { print $1; exit }'
+}
+
+ci_state() { # ci_state PR: passing, pending, failing or unknown
+  run_words "$gh_cmd" pr checks "$1" >/dev/null 2>&1
+  case $? in
+    0) echo passing ;;
+    8) echo pending ;;
+    1) echo failing ;;
+    *) echo unknown ;;
+  esac
+}
+
+# Local worktrees: path<TAB>branch.
+worktrees=$(git worktree list --porcelain | awk '
+  /^worktree / { path = substr($0, 10) }
+  /^branch / { b = substr($0, 8); sub(/^refs\/heads\//, "", b); print path "\t" b }
+  /^detached/ { print path "\t(detached)" }')
+
+worktree_for() { # worktree_for BRANCH
+  printf '%s\n' "$worktrees" | awk -F '\t' -v b="$1" '$2 == b { print $1; exit }'
+}
+
+echo
+echo "== in-flight task branches (pushed to $remote, not merged into $main_ref) =="
+tmpf=$(mktemp) || exit 2
+trap 'rm -f "$tmpf"' EXIT
+seen=0
+for ref in $(git for-each-ref --format='%(refname:short)' "refs/remotes/$remote/"); do
+  branch=${ref#"$remote"/}
+  case $branch in t-[0-9][0-9][0-9][0-9] | t-[0-9][0-9][0-9][0-9]-*) ;; *) continue ;; esac
+  if git rev-parse --verify --quiet "$main_ref^{commit}" >/dev/null &&
+    git merge-base --is-ancestor "$ref" "$main_ref" 2>/dev/null; then
+    continue
+  fi
+  num=$(printf '%s' "$branch" | cut -c3-6)
+  id="T-$num"
+  dir=$(git ls-tree --name-only "$ref" work/tasks/ 2>/dev/null | awk -v id="$id" '{ n = $0; sub(/^work\/tasks\//, "", n) } n == id || index(n, id "-") == 1 { print; exit }')
+  # Squash merges leave no ancestry: a task that is done on main is merged.
+  if [ -n "$dir" ] && git show "$main_ref:$dir/contract.md" >"$tmpf" 2>/dev/null && [ "$(field status <"$tmpf")" = "done" ]; then
+    flag "$branch is merged into $main_ref ($id is done there): delete the branch"
+    continue
+  fi
+  seen=1
+  status='?'
+  verified=no
+  if [ -n "$dir" ] && git show "$ref:$dir/contract.md" >"$tmpf" 2>/dev/null; then
+    status=$(field status <"$tmpf")
+    if git show "$ref:$dir/verification.md" >"$tmpf" 2>/dev/null; then verified=$(field verdict <"$tmpf"); fi
+  fi
+  pr=$(pr_for "$branch")
+  wt=$(worktree_for "$branch")
+  ci=''
+  [ -z "$pr" ] || ci=$(ci_state "$pr")
+  if [ -n "$pr" ]; then prcol="PR #$pr ($ci)"; else prcol="no open PR"; fi
+  printf '%-7s %-12s %-28s %-22s %s\n' "$id" "${status:-?}" "$branch" "$prcol" "${wt:-no local worktree}"
+  case $status in
+    in-progress)
+      [ -n "$pr" ] || [ "$gh_ok" -eq 0 ] || flag "$id is in progress with no PR: resume its assignee, or check it is not stalled"
+      ;;
+    in-review)
+      [ "$verified" = no ] && flag "$id is in review with no committed verification.md: arrange or chase the independent review"
+      ;;
+    done)
+      if [ -n "$pr" ]; then
+        flag "$id is verified with PR #$pr open: run scripts/work-check review-gate $id in its worktree; merge only on 'merge: agent', otherwise ask the owner"
+      elif [ "$gh_ok" -eq 1 ]; then
+        flag "$id is done on $branch but has no open PR (if it was merged, delete the branch)"
+      fi
+      ;;
+    '?')
+      flag "$branch has no readable contract for $id"
+      ;;
+  esac
+  [ "$ci" != failing ] || flag "$id: CI is failing on PR #$pr"
+  [ -n "$wt" ] || flag "$id has no local worktree on this machine; create one from $ref to continue it here"
+done
+[ "$seen" -eq 1 ] || echo "(none)"
+
+echo
+echo "== local worktrees =="
+printf '%s\n' "$worktrees" | while IFS='	' read -r path branch; do
+  [ -n "$path" ] || continue
+  [ "$path" = "$repo" ] && continue
+  printf '%s  [%s]\n' "$path" "$branch"
+done
+printf '%s\n' "$worktrees" | {
+  while IFS='	' read -r path branch; do
+    [ -n "$path" ] && [ "$path" != "$repo" ] || continue
+    case $branch in
+      '(detached)') echo "- worktree $path is detached: no task branch" ;;
+      *)
+        track=$(git for-each-ref --format='%(upstream:track)' "refs/heads/$branch")
+        if git rev-parse --verify --quiet "$main_ref^{commit}" >/dev/null && git merge-base --is-ancestor "$branch" "$main_ref" 2>/dev/null; then
+          echo "- worktree $path ($branch) is merged: remove it with git worktree remove $path"
+        elif [ "$track" = "[gone]" ]; then
+          echo "- worktree $path ($branch): its remote branch was deleted (merged?); remove the worktree once its PR is closed"
+        elif ! git rev-parse --verify --quiet "refs/remotes/$remote/$branch" >/dev/null; then
+          echo "- worktree $path ($branch) is not pushed to $remote"
+        fi
+        ;;
+    esac
+  done
+} >"$tmpf"
+[ -s "$tmpf" ] && attention="$attention$(cat "$tmpf")
+"
+
+echo
+echo "== records =="
+for f in work/HANDOFF.md work/LOG.md "$(config decisions_dir docs/decisions)/OPEN.md"; do
+  if [ -f "$f" ]; then
+    echo "$f: last changed $(git log -1 --format='%cs %h' -- "$f" 2>/dev/null)"
+  else
+    echo "$f: missing"
+    flag "$f is missing"
+  fi
+done
+if [ -f work/HANDOFF.md ]; then
+  updated=$(grep -m 1 -i '^last updated' work/HANDOFF.md)
+  [ -z "$updated" ] || echo "handoff:    $updated"
+fi
+
+echo
+echo "== attention =="
+if [ -n "$attention" ]; then printf '%s' "$attention"; else echo "nothing flagged"; fi
+exit 0

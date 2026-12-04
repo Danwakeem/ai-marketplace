@@ -1,0 +1,37 @@
+# Engineering-team settings for this project. Read by the agents and by scripts/
+# (work-check, ci-local, team-status). Format: key=value, one per line; '#' starts
+# a comment line. It is parsed, never executed. Changing it is an owner decision
+# for merge_policy and owner_merge_paths.
+
+# Git and GitHub
+remote=@@REMOTE@@
+main_branch=@@MAIN_BRANCH@@
+# Commands agents use for commit/push/fetch and for every GitHub call. With the
+# github-agent-identity skill these become scripts/agent-git and scripts/agent-gh.
+git_cmd=git
+gh_cmd=gh
+
+# Who merges: owner (default) or agent. With agent, PRs touching any of the
+# space-separated owner_merge_paths patterns ('*' matches '/') still wait for the owner.
+merge_policy=owner
+owner_merge_paths=AGENTS.md CLAUDE.md .engineering-team/* .github/* @@DECISIONS_DIR@@/*
+
+# Independent review in another harness or model family. Empty: the native
+# reviewer subagent. Otherwise a command the executive runs from the task worktree
+# with the review request as its last argument, for example:
+#   codex exec --profile team-reviewer
+#   opencode run --agent reviewer
+#   claude -p --agent engineering-team:reviewer
+review_command=
+
+# Records and working directories
+decisions_dir=@@DECISIONS_DIR@@
+worktree_dir=.worktrees
+scratch_dir=.scratch
+
+# The project's own build, lint and test commands, run as step 6 of scripts/ci-local.
+# Set to none only if the project has no code to check.
+project_checks=scripts/ci-project
+
+# At most this many heavy delegated tasks at once.
+max_parallel_heavy=2

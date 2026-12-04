@@ -1,0 +1,365 @@
+{
+  "version": 1,
+  "plugin_prefix": "engineering-team:",
+  "agents": {
+    "architect": {
+      "delegates": [],
+      "ask_user": false,
+      "rules": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*docs/research/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*experiments/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*scripts/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*.scratch/*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*work/tasks/*/result.md",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*work/tasks/*/contract.md",
+          "effect": "allow"
+        },
+        {
+          "action": "outside_project",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "gh pr merge * --admin*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*agent-gh pr merge * --admin*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push -f*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push --force*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "executive": {
+      "delegates": [
+        "architect",
+        "worker",
+        "reviewer",
+        "Explore"
+      ],
+      "ask_user": true,
+      "rules": [
+        {
+          "action": "shell",
+          "resource": "gh pr merge * --admin*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*agent-gh pr merge * --admin*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push -f*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push --force*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "reviewer": {
+      "delegates": [],
+      "ask_user": false,
+      "rules": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*work/tasks/*/verification.md",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*.scratch/*",
+          "effect": "allow"
+        },
+        {
+          "action": "outside_project",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git commit *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git merge *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git rebase *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git reset *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git checkout *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git switch *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git stash *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git restore *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git clean *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "gh *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "gh pr view *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "gh pr diff *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "gh pr checks *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "gh pr comment *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "gh run view *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "gh run list *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*agent-git commit*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*agent-git push*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*agent-gh *",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*agent-gh pr view*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*agent-gh pr diff*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*agent-gh pr checks*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*agent-gh pr comment*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*agent-gh run view*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*agent-gh run list*",
+          "effect": "allow"
+        }
+      ]
+    },
+    "worker": {
+      "delegates": [],
+      "ask_user": false,
+      "rules": [
+        {
+          "action": "edit",
+          "resource": "*AGENTS.md",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*CLAUDE.md",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*opencode.json",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*opencode.jsonc",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.opencode/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.claude/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.codex/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*.engineering-team/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*docs/decisions/*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*work/tasks/*/verification.md",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*work/LOG.md",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*work/HANDOFF.md",
+          "effect": "deny"
+        },
+        {
+          "action": "outside_project",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "gh pr merge * --admin*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*agent-gh pr merge * --admin*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push * --force*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push -f*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push --force*",
+          "effect": "deny"
+        }
+      ]
+    }
+  }
+}

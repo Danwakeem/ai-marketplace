@@ -22,6 +22,20 @@
       "repository": "https://github.com/Danwakeem/ai-marketplace",
       "category": "security",
       "keywords": ["github", "github-app", "agents", "security", "git"]
+    },
+    {
+      "name": "engineering-team",
+      "source": "./plugins/engineering-team",
+      "description": "A portable AI engineering team (executive, architect, worker, reviewer) with task contracts, independent verification, PR-based delivery and repository-based handoff.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Danwakeem",
+        "url": "https://github.com/Danwakeem"
+      },
+      "homepage": "https://github.com/Danwakeem/ai-marketplace",
+      "repository": "https://github.com/Danwakeem/ai-marketplace",
+      "category": "development",
+      "keywords": ["agents", "subagents", "engineering", "code-review", "workflow", "handoff"]
     }
   ]
 }
