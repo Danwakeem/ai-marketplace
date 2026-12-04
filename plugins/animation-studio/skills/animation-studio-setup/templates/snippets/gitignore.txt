@@ -1,0 +1,26 @@
+# Animation studio: secrets
+.env
+.env.*
+!.env.example
+
+# Animation studio: generated media is shared through the media store, not git.
+# Manifests (take.yaml, catalog.yaml, shot.yaml) pin every file by sha256.
+production/**/*.mp4
+production/**/*.mov
+production/**/*.webm
+production/**/*.mkv
+production/**/*.wav
+production/**/*.mp3
+production/**/*.m4a
+production/**/*.flac
+production/**/*.ogg
+production/scenes/**/takes/**/output-*
+production/scenes/**/reviews/evidence/
+production/assets/**/takes/**/output-*
+production/audio/**/takes/**/output-*
+
+# Animation studio: caches and temporary files
+.studio-cache/
+production/ledger/.lock
+*.tmp-*
+*.blend1

@@ -1,0 +1,389 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "animation-studio/providers@1",
+  "title": "Provider and model capability registry (production/providers.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "providers",
+    "models"
+  ],
+  "properties": {
+    "schema": {
+      "const": "animation-studio/providers@1"
+    },
+    "providers": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/provider"
+      }
+    },
+    "models": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/model"
+      }
+    }
+  },
+  "$defs": {
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "mock",
+            "fal",
+            "openrouter"
+          ]
+        },
+        "credential_env": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "billing_credential_env": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "base_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "endpoint",
+        "kind",
+        "capabilities",
+        "pricing"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "minLength": 1
+        },
+        "endpoint": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The provider's model id. Lives here, never in agent definitions."
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "video",
+            "audio"
+          ]
+        },
+        "capabilities": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "text-to-image",
+              "image-edit",
+              "text-to-video",
+              "image-to-video",
+              "first-last-frame",
+              "multi-reference",
+              "reference-video",
+              "motion-transfer",
+              "video-to-video",
+              "pose-conditioning",
+              "depth-conditioning",
+              "text-to-speech",
+              "music",
+              "sound-effects",
+              "lip-sync"
+            ]
+          }
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "first_frame": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "last_frame": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "intermediate_frame": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "reference_image": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "reference_video": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "motion_reference": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "pose": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "depth": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "audio": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "source_video": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "source_image": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "normalized name -> provider field (prompt, negative_prompt, duration_s, aspect_ratio, resolution, seed, count, text, voice)"
+        },
+        "fixed": {
+          "type": "object",
+          "description": "constant provider parameters"
+        },
+        "output_paths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "dotted paths to output URLs in the result, e.g. video.url"
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "durations_s": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "min_duration_s": {
+              "type": "number",
+              "minimum": 0
+            },
+            "max_duration_s": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "resolutions": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "aspect_ratios": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^\\d+:\\d+$"
+              }
+            },
+            "max_prompt_chars": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "pricing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "per",
+            "usd"
+          ],
+          "properties": {
+            "per": {
+              "enum": [
+                "second",
+                "image",
+                "request",
+                "character",
+                "unknown"
+              ]
+            },
+            "usd": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "source": {
+              "type": "string"
+            }
+          }
+        },
+        "verified": {
+          "type": "string",
+          "description": "when and where the capabilities and price were checked"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

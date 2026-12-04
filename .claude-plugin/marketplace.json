@@ -27,7 +27,7 @@
       "name": "engineering-team",
       "source": "./plugins/engineering-team",
       "description": "A portable AI engineering team (executive, architect, worker, reviewer) with task contracts, independent verification, PR-based delivery and repository-based handoff.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": {
         "name": "Danwakeem",
         "url": "https://github.com/Danwakeem"
@@ -36,6 +36,20 @@
       "repository": "https://github.com/Danwakeem/ai-marketplace",
       "category": "development",
       "keywords": ["agents", "subagents", "engineering", "code-review", "workflow", "handoff"]
+    },
+    {
+      "name": "animation-studio",
+      "source": "./plugins/animation-studio",
+      "description": "A portable AI animation studio (director, storyboard artist, art director, cinematographer, animator, continuity supervisor, editor) with shot contracts, budget-enforced generation, owner approvals and file-based production state.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Danwakeem",
+        "url": "https://github.com/Danwakeem"
+      },
+      "homepage": "https://github.com/Danwakeem/ai-marketplace",
+      "repository": "https://github.com/Danwakeem/ai-marketplace",
+      "category": "productivity",
+      "keywords": ["agents", "subagents", "animation", "video-generation", "film", "storyboard", "ffmpeg"]
     }
   ]
 }

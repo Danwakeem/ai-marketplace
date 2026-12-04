@@ -1,0 +1,506 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "animation-studio/shot@1",
+  "title": "Shot contract (production/scenes/<scene>/shots/<shot>/shot.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "scene",
+    "spec_version",
+    "spec",
+    "state"
+  ],
+  "properties": {
+    "schema": {
+      "const": "animation-studio/shot@1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^sc\\d{2,3}-sh\\d{3}[a-z]?$"
+    },
+    "scene": {
+      "type": "string",
+      "pattern": "^sc\\d{2,3}$"
+    },
+    "spec_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Bump when changing an approved spec; approvals cover one version."
+    },
+    "spec": {
+      "$ref": "#/$defs/spec"
+    },
+    "state": {
+      "$ref": "#/$defs/state"
+    }
+  },
+  "$defs": {
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "purpose",
+        "duration_s",
+        "aspect_ratio",
+        "characters",
+        "environment",
+        "props",
+        "actions",
+        "camera",
+        "lighting",
+        "keyframes",
+        "references",
+        "continuity",
+        "acceptance",
+        "strategy",
+        "limits"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1,
+          "description": "narrative purpose: what the shot must achieve for the story"
+        },
+        "duration_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 120
+        },
+        "aspect_ratio": {
+          "type": "string",
+          "pattern": "^\\d+:\\d+$"
+        },
+        "characters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "asset",
+              "version"
+            ],
+            "properties": {
+              "asset": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "asset",
+                "version"
+              ],
+              "properties": {
+                "asset": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "props": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "asset",
+              "version"
+            ],
+            "properties": {
+              "asset": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "order",
+              "action"
+            ],
+            "properties": {
+              "order": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "who": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "action": {
+                "type": "string",
+                "minLength": 1
+              },
+              "start_s": {
+                "type": "number",
+                "minimum": 0
+              },
+              "end_s": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "camera": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "framing",
+            "angle",
+            "movement"
+          ],
+          "properties": {
+            "framing": {
+              "type": "string",
+              "minLength": 1
+            },
+            "angle": {
+              "type": "string",
+              "minLength": 1
+            },
+            "movement": {
+              "type": "string",
+              "minLength": 1
+            },
+            "lens_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "notes": {
+              "type": "string"
+            }
+          }
+        },
+        "lighting": {
+          "type": "string",
+          "minLength": 1
+        },
+        "keyframes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role",
+              "path",
+              "sha256"
+            ],
+            "properties": {
+              "role": {
+                "enum": [
+                  "first_frame",
+                  "last_frame",
+                  "intermediate_frame"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\0]+$",
+                "description": "production-relative path"
+              },
+              "sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "at_s": {
+                "type": "number",
+                "minimum": 0
+              },
+              "note": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role",
+              "path",
+              "sha256"
+            ],
+            "properties": {
+              "role": {
+                "enum": [
+                  "reference_image",
+                  "reference_video",
+                  "motion_reference",
+                  "pose",
+                  "depth",
+                  "audio",
+                  "source_video",
+                  "source_image"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\0]+$",
+                "description": "production-relative path"
+              },
+              "sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "at_s": {
+                "type": "number",
+                "minimum": 0
+              },
+              "note": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "continuity": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "acceptance": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "criterion"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^AC\\d+$"
+              },
+              "criterion": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "strategy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "capability"
+          ],
+          "properties": {
+            "capability": {
+              "enum": [
+                "text-to-image",
+                "image-edit",
+                "text-to-video",
+                "image-to-video",
+                "first-last-frame",
+                "multi-reference",
+                "reference-video",
+                "motion-transfer",
+                "video-to-video",
+                "pose-conditioning",
+                "depth-conditioning",
+                "text-to-speech",
+                "music",
+                "sound-effects",
+                "lip-sync"
+              ]
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "notes": {
+              "type": "string"
+            }
+          }
+        },
+        "prompt_notes": {
+          "type": "string"
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "max_attempts",
+            "budget_usd"
+          ],
+          "properties": {
+            "max_attempts": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "budget_usd": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "spec_approval",
+        "approved_take",
+        "history"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "planned",
+            "storyboarded",
+            "keyframes-ready",
+            "awaiting-approval",
+            "generating",
+            "in-review",
+            "approved",
+            "edited",
+            "revision",
+            "blocked"
+          ]
+        },
+        "spec_approval": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^R-\\d{4}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "approved_take": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^t\\d{3}$"
+        },
+        "blocked_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision_note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "at",
+              "from",
+              "to",
+              "by"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+              },
+              "from": {
+                "enum": [
+                  "planned",
+                  "storyboarded",
+                  "keyframes-ready",
+                  "awaiting-approval",
+                  "generating",
+                  "in-review",
+                  "approved",
+                  "edited",
+                  "revision",
+                  "blocked"
+                ]
+              },
+              "to": {
+                "enum": [
+                  "planned",
+                  "storyboarded",
+                  "keyframes-ready",
+                  "awaiting-approval",
+                  "generating",
+                  "in-review",
+                  "approved",
+                  "edited",
+                  "revision",
+                  "blocked"
+                ]
+              },
+              "by": {
+                "type": "string",
+                "minLength": 1
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "animation-studio/timeline@1",
+  "title": "Edit timeline (production/edits/<name>.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "title",
+    "output",
+    "video",
+    "audio"
+  ],
+  "properties": {
+    "schema": {
+      "const": "animation-studio/timeline@1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resolution",
+        "fps",
+        "video_codec",
+        "crf",
+        "pix_fmt",
+        "audio_codec",
+        "audio_rate"
+      ],
+      "properties": {
+        "resolution": {
+          "type": "string",
+          "pattern": "^\\d+x\\d+$"
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "video_codec": {
+          "type": "string",
+          "minLength": 1
+        },
+        "crf": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "pix_fmt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "audio_codec": {
+          "type": "string",
+          "minLength": 1
+        },
+        "audio_rate": {
+          "type": "integer",
+          "minimum": 8000
+        }
+      }
+    },
+    "video": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/clip"
+      }
+    },
+    "audio": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/audio"
+      }
+    },
+    "subtitles": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\0]+$",
+              "description": "production-relative path"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "language": {
+              "type": "string",
+              "pattern": "^[a-z]{3}$"
+            }
+          }
+        }
+      ]
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "clip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "in_s"
+      ],
+      "properties": {
+        "shot": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^sc\\d{2,3}-sh\\d{3}[a-z]?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "take": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(approved|t\\d{3})$"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\0]+$",
+              "description": "production-relative path"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "in_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "out_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "transition": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "cut",
+                "crossfade",
+                "fade-from-black"
+              ]
+            },
+            "duration_s": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "use_clip_audio": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256",
+        "start_s"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\0]+$",
+          "description": "production-relative path"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "start_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "in_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "duration_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "gain_db": {
+          "type": "number",
+          "minimum": -60,
+          "maximum": 24
+        },
+        "fade_in_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "fade_out_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

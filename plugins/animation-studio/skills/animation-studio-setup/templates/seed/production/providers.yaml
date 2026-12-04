@@ -1,0 +1,56 @@
+# Capability registry: which models exist for this production, what each can do, and what it
+# costs. Model ids live here, never in agent definitions. Credentials do not: each provider
+# names the ENVIRONMENT VARIABLE that holds its key (set it in your shell or the git-ignored .env).
+# Examples of real entries, with the date they were checked: skill studio-providers,
+# references/registry-examples.yaml. Re-verify capabilities and prices before relying on them.
+schema: animation-studio/providers@1
+providers:
+  mock:
+    type: mock
+    notes: Offline and free. Produces test patterns; use it to rehearse the whole pipeline.
+  fal:
+    type: fal
+    credential_env: FAL_KEY
+    billing_credential_env: null
+    base_url: https://queue.fal.run
+  openrouter:
+    type: openrouter
+    credential_env: OPENROUTER_API_KEY
+    base_url: https://openrouter.ai/api/v1
+models:
+  mock-video:
+    provider: mock
+    endpoint: mock/video
+    kind: video
+    capabilities: [text-to-video, image-to-video, first-last-frame, multi-reference, reference-video, motion-transfer, video-to-video, lip-sync]
+    inputs:
+      first_frame: {}
+      last_frame: {}
+      reference_image: {max: 4}
+      reference_video: {}
+      motion_reference: {}
+      source_video: {}
+      audio: {}
+    params: {duration_s: duration, aspect_ratio: aspect_ratio, resolution: resolution, seed: seed}
+    limits: {min_duration_s: 1, max_duration_s: 10}
+    pricing: {per: second, usd: 0.05, source: "mock: pretend price"}
+    verified: mock
+  mock-image:
+    provider: mock
+    endpoint: mock/image
+    kind: image
+    capabilities: [text-to-image, image-edit, multi-reference]
+    inputs:
+      reference_image: {max: 4}
+      source_image: {}
+    params: {count: num_images, aspect_ratio: aspect_ratio, seed: seed}
+    pricing: {per: image, usd: 0.01, source: "mock: pretend price"}
+    verified: mock
+  mock-voice:
+    provider: mock
+    endpoint: mock/tts
+    kind: audio
+    capabilities: [text-to-speech, music, sound-effects]
+    params: {text: text, voice: voice, duration_s: duration}
+    pricing: {per: request, usd: 0.02, source: "mock: pretend price"}
+    verified: mock

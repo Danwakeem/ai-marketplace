@@ -2,7 +2,7 @@
 
 These files are the single source of truth for the engineering team. Everything under `../agents/`, `../commands/`, `../hooks/hooks.json`, `../hooks/policies.json` and `../generated/` is generated from them by `node scripts/generate-agents.ts` (run from the repository root). CI fails if the generated files are stale.
 
-One file per agent (`<id>.md`), plus commands in `commands/`. Markdown body = the agent's instructions; YAML frontmatter = metadata. The frontmatter is parsed by a strict YAML subset (block mappings and lists, `[a, b]` lists, quoted strings, comments); anything else is an error.
+One file per agent (`<id>.md`), plus commands in `commands/`, plus an optional `team.yaml` (`plugin`, `title`, `codex_prefix`) for plugins other than this one; without it the defaults are this team's (`engineering-team`, `team-`). Markdown body = the agent's instructions; YAML frontmatter = metadata. The frontmatter is parsed by a strict YAML subset (block mappings and lists, `[a, b]` lists, quoted strings, comments); anything else is an error.
 
 ## Agent fields
 

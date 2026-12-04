@@ -1,0 +1,6 @@
+# Copy to .env (git-ignored) and fill in only the providers the owner has enabled.
+# scripts/studio reads a provider's key from the variable named by credential_env in
+# production/providers.yaml. Never commit .env.
+FAL_KEY=
+FAL_ADMIN_KEY=
+OPENROUTER_API_KEY=

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "animation-studio/scene@1",
+  "title": "Scene (production/scenes/<scene>/scene.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "title",
+    "shots"
+  ],
+  "properties": {
+    "schema": {
+      "const": "animation-studio/scene@1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^sc\\d{2,3}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "summary": {
+      "type": "string"
+    },
+    "environment": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "characters": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      },
+      "uniqueItems": true
+    },
+    "shots": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^sh\\d{3}[a-z]?$"
+      },
+      "uniqueItems": true,
+      "description": "shot directories in story order"
+    },
+    "notes": {
+      "type": "string"
+    }
+  }
+}

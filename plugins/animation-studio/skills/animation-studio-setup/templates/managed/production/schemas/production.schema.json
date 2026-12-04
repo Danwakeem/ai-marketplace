@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "animation-studio/production@1",
+  "title": "Production settings (production/production.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "title",
+    "format",
+    "budget",
+    "defaults",
+    "generation",
+    "media",
+    "approvals"
+  ],
+  "properties": {
+    "schema": {
+      "const": "animation-studio/production@1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "logline": {
+      "type": "string"
+    },
+    "format": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "aspect_ratio",
+        "resolution",
+        "fps"
+      ],
+      "properties": {
+        "aspect_ratio": {
+          "type": "string",
+          "pattern": "^\\d+:\\d+$"
+        },
+        "resolution": {
+          "type": "string",
+          "pattern": "^\\d+x\\d+$"
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "currency",
+        "planned_usd",
+        "loose_job_limit_usd",
+        "unknown_cost_reserve_usd"
+      ],
+      "properties": {
+        "currency": {
+          "const": "USD"
+        },
+        "planned_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The ceiling the director proposes. Spending is authorized only by approved budget requests."
+        },
+        "loose_job_limit_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Largest estimate allowed for one image or audio job outside a shot spec."
+        },
+        "unknown_cost_reserve_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Reserved per job when the price is unknown; null refuses unpriced models."
+        }
+      }
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_attempts",
+        "max_parallel_jobs"
+      ],
+      "properties": {
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "max_parallel_jobs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      }
+    },
+    "generation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "allowed_providers"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "live",
+            "dry-run"
+          ],
+          "description": "dry-run never contacts a paid provider."
+        },
+        "allowed_providers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command"
+      ],
+      "properties": {
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "media": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "store",
+        "remote",
+        "max_download_mb"
+      ],
+      "properties": {
+        "store": {
+          "enum": [
+            "none",
+            "git-lfs",
+            "rclone",
+            "other"
+          ]
+        },
+        "remote": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_download_mb": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "approvals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allow_flag"
+      ],
+      "properties": {
+        "allow_flag": {
+          "type": "boolean",
+          "description": "Allow `studio approve --yes` without an interactive terminal."
+        }
+      }
+    }
+  }
+}

@@ -54,7 +54,7 @@ test('skills have npx-skills-compatible frontmatter (name = folder, kebab-case, 
 });
 
 // Files that ship to other projects or machines: definitions, generated agents, skills, templates, hooks.
-function shipped(): string[] {
+function shipped(plugin = 'engineering-team'): string[] {
   const out: string[] = [];
   const walk = (d: string) => {
     for (const f of readdirSync(d)) {
@@ -63,7 +63,7 @@ function shipped(): string[] {
       else out.push(p);
     }
   };
-  for (const d of ['definitions', 'agents', 'commands', 'hooks', 'generated', 'skills']) walk(join(ROOT, 'plugins', 'engineering-team', d));
+  for (const d of ['definitions', 'agents', 'commands', 'hooks', 'generated', 'skills']) walk(join(ROOT, 'plugins', plugin, d));
   return out;
 }
 
@@ -87,6 +87,32 @@ test('nothing project-specific, personal or secret leaks into shipped files', ()
       if (m) problems.push(`${rel}: ${what}: '${m[0]}'`);
     }
     if (!/\.test\.sh$/.test(rel) && /\bD-0\d{3}\b|\bINIT-\d{3}\b/.test(text)) problems.push(`${rel}: concrete decision or initiative id (use D-NNNN)`);
+  }
+  assert.deepEqual(problems, []);
+});
+
+test('nothing personal, machine-specific, secret or film-specific leaks into the animation studio', () => {
+  // Provider names are expected here (the studio documents its integrations); model ids are
+  // allowed only in the registry examples and never in agent definitions or generated agents.
+  const forbidden: [RegExp, string][] = [
+    [/\bfounder\b/i, "the word 'founder' (use 'owner')"],
+    [/\/Users\/|\/home\/[a-z]|C:\\\\Users/, 'machine path'],
+    [/danwakeem|Danwakeem/, 'repository owner or person'],
+    [/\b(claude-agent\/|gpt-\d|claude-(opus|sonnet|haiku)-\d|anthropic\/claude)/i, 'hard-coded model id'],
+    [/-----BEGIN [A-Z ]*PRIVATE KEY-----\n|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}/, 'credential'],
+  ];
+  const agentFiles = /^plugins\/animation-studio\/(definitions|agents|generated)\//;
+  const problems: string[] = [];
+  for (const f of shipped('animation-studio')) {
+    const rel = relative(ROOT, f);
+    if (/\.(png|mp4)$/.test(rel)) continue;
+    const text = readFileSync(f, 'utf8');
+    for (const [re, what] of forbidden) {
+      const m = re.exec(text);
+      if (m) problems.push(`${rel}: ${what}: '${m[0]}'`);
+    }
+    if (agentFiles.test(rel) && /\b(kling|seedance|veo\d|sora|runway|fal-ai\/|elevenlabs\/)/i.test(text)) problems.push(`${rel}: a media model id in an agent file (models belong in production/providers.yaml)`);
+    if (/\bD-0\d{3}\b|\bR-0\d{3}\b/.test(text) && !rel.endsWith('.mjs')) problems.push(`${rel}: concrete decision or request id (use D-NNNN, R-NNNN)`);
   }
   assert.deepEqual(problems, []);
 });

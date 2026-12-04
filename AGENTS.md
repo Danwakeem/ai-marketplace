@@ -1,6 +1,6 @@
 # ai-marketplace
 
-Agent skills and plugins shared across computers. One repo, installable through `npx skills`, the Claude Code plugin marketplace and the Codex plugin marketplace; the engineering team's agents also install through `scripts/install-agents.ts`. See `README.md` for install commands.
+Agent skills and plugins shared across computers. One repo, installable through `npx skills`, the Claude Code plugin marketplace and the Codex plugin marketplace; the teams' agents (engineering-team, animation-studio) also install through `scripts/install-agents.ts --plugin <name>`. See `README.md` for install commands.
 
 ## Layout
 
@@ -15,7 +15,11 @@ plugins/<plugin>/
 plugins/engineering-team/
   definitions/                       # canonical agent and command definitions: the source of truth
   agents/ commands/ hooks/*.json generated/   # GENERATED from definitions/: never edit by hand
-  hooks/guard.sh, hooks/guard.mjs    # hand-written Claude Code guard
+  hooks/guard.sh, hooks/guard.mjs    # hand-written Claude Code guard (the single source)
+plugins/animation-studio/
+  definitions/ (+ team.yaml)         # same format; team.yaml sets the plugin name and Codex prefix
+  agents/ commands/ hooks/ generated/   # GENERATED, including copies of the guard
+  skills/animation-studio-setup/templates/managed/   # project tooling (scripts/studio, schemas)
 scripts/
   generate-agents.ts                 # definitions -> native files; --check in CI
   install-agents.ts                  # install/update/list/uninstall per harness and scope
@@ -31,9 +35,11 @@ tests/                               # node --test suites and the end-to-end lif
 4. Add a row to the Plugins table in `README.md`.
 5. Check discovery: `npx skills add . --list`.
 
-## Changing the engineering team
+## Changing a team
 
-Edit `plugins/engineering-team/definitions/` (format: `definitions/README.md`), then run `node scripts/generate-agents.ts` and commit the definitions and generated files together. The record templates in the setup skill's `templates/managed/work/templates/` are generated from `skills/work-contract/SKILL.md`.
+Edit `plugins/<team>/definitions/` (format: `plugins/engineering-team/definitions/README.md`), then run `node scripts/generate-agents.ts` and commit the definitions and generated files together. The generator covers every plugin with a `definitions/` directory and refuses names two plugins would both install. The engineering team's record templates in the setup skill's `templates/managed/work/templates/` are generated from `skills/work-contract/SKILL.md`; the guard in `plugins/engineering-team/hooks/` is copied into other teams.
+
+The animation studio's project tooling (`plugins/animation-studio/skills/animation-studio-setup/templates/managed/`) is plain ESM JavaScript on Node built-ins; its tests are `tests/studio-*.test.ts`. `tests/studio-live-smoke.ts` calls a paid provider and is opt-in only.
 
 ## Conventions
 
