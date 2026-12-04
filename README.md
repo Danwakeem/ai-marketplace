@@ -1,5 +1,7 @@
 # ai-marketplace
 
+![Claymation robot shopping for motor-oil drinks while a clerk mops a spill under an ai-marketplace sign](assets/ai-marketplace-banner.jpg)
+
 A bunch of AI agent skills and plugins I want to use across computers. One repo, installable three ways:
 [`npx skills`](https://github.com/vercel-labs/skills), the Claude Code plugin marketplace, and the Codex plugin marketplace. OpenCode gets agents through a small installer and skills through `npx skills`.
 
