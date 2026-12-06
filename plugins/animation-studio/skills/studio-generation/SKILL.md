@@ -20,7 +20,8 @@ Prerequisites (the tooling checks all of them):
 - attempts used for this spec version < the approved `max_attempts`;
 - the estimate fits the shot's approved spend and the production's remaining budget;
 - the provider is in `generation.allowed_providers`;
-- no earlier take of the shot has an unknown submission outcome.
+- no earlier take of the shot has an unknown submission outcome;
+- for fal, the inputs upload (a failed upload uses no attempt and no budget).
 
 ```bash
 # keep the prompt with the shot

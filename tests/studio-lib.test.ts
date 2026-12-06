@@ -5,15 +5,15 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { cleanup } from './helpers.ts';
-import { production, studio, ok, editYaml, takeYaml, live, LIB, SETUP, STUDIO, parseYaml, dumpYaml, ledger } from './studio.helpers.ts';
+import { production, studio, ok, editYaml, takeYaml, shotYaml, fillShot, live, LIB, SETUP, STUDIO, parseYaml, dumpYaml, ledger } from './studio.helpers.ts';
 // @ts-ignore: plain JavaScript shipped with the plugin
 import { validate } from '../plugins/animation-studio/skills/animation-studio-setup/templates/managed/scripts/studio-lib/schema.mjs';
 // @ts-ignore: plain JavaScript shipped with the plugin
-import { urlAllowed, mapParams, capabilityProblems, estimate } from '../plugins/animation-studio/skills/animation-studio-setup/templates/managed/scripts/studio-lib/providers.mjs';
+import { urlAllowed, mapParams, capabilityProblems, estimate, errorText, takesPrompt } from '../plugins/animation-studio/skills/animation-studio-setup/templates/managed/scripts/studio-lib/providers.mjs';
 
 after(cleanup);
 const SCHEMAS = join(SETUP, 'templates', 'managed', 'production', 'schemas');
@@ -82,17 +82,19 @@ interface Seen {
   method: string;
   url: string;
   auth: string | undefined;
+  headers: Record<string, any>;
   body: any;
 }
 
 async function fakeServer(handler: (req: IncomingMessage, body: any, res: ServerResponse, base: string) => void) {
   const seen: Seen[] = [];
   const server = createServer((req, res) => {
-    let raw = '';
-    req.on('data', (d) => (raw += d));
+    const chunks: Buffer[] = [];
+    req.on('data', (d) => chunks.push(d));
     req.on('end', () => {
-      const body = raw ? JSON.parse(raw) : null;
-      seen.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, body });
+      const raw = Buffer.concat(chunks);
+      const body = !raw.length ? null : req.method === 'PUT' ? raw : JSON.parse(raw.toString());
+      seen.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, headers: req.headers, body });
       handler(req, body, res, base);
     });
   });
@@ -184,6 +186,193 @@ test('fal adapter: refused requests release the reservation; untrusted output UR
   } finally {
     await srv.close();
   }
+});
+
+// --- fal storage uploads ---------------------------------------------------------------
+
+const LIPSYNC = { endpoint: 'owner/lipsync', kind: 'video', capabilities: ['lip-sync'], inputs: { source_video: { field: 'video_url' }, audio: { field: 'audio_url' } }, params: {}, fixed: { sync_mode: 'cut_off' }, output_paths: ['video.url'], pricing: { per: 'second', usd: 0.1 } };
+const VIDEO = Buffer.from([0, 1, 2, 250, 251, 252, 10, 13, 0]);
+const AUDIO = Buffer.from('RIFF fake audio');
+
+// falStorage: a fake fal with its queue, its storage API, and the presigned upload host on a
+// second server (so a key sent there would be seen).
+async function falStorage(opts: { initiate?: number; put?: number; result?: (res: ServerResponse, base: string) => void; status?: object } = {}) {
+  const cdn = await fakeServer((req, _body, res) => (opts.put ? send(res, opts.put, { detail: 'storage is full' }) : send(res, 200, {})));
+  let n = 0;
+  const api = await fakeServer((req, body, res, base) => {
+    if (req.url === '/storage/upload/initiate?storage_type=fal-cdn-v3') {
+      if (opts.initiate) return send(res, opts.initiate, { detail: 'no uploads today' });
+      n++;
+      return send(res, 200, { upload_url: `${cdn.base}/put/secret-${n}?signature=s3cret`, file_url: `https://v3b.fal.media/files/b/secret-${n}/${body.file_name}` });
+    }
+    if (req.method === 'POST') return send(res, 200, { request_id: 'job-1', status_url: `${base}/s`, response_url: `${base}/r` });
+    if (req.url === '/s') return send(res, 200, opts.status ?? { status: 'COMPLETED' });
+    if (req.url === '/r') return opts.result ? opts.result(res, base) : send(res, 200, { video: { url: `${base}/out.mp4`, content_type: 'video/mp4' } });
+    if (req.url === '/out.mp4') return send(res, 200, Buffer.from('fake mp4'), 'video/mp4');
+    send(res, 404, {});
+  });
+  return { api, cdn, close: async () => { await api.close(); await cdn.close(); } };
+}
+
+// lipsyncShot: an approved lip-sync shot with a source video and audio attached, in revision.
+async function lipsyncShot(api: string, provider: object = {}, model: object = {}) {
+  const repo = await providerProduction('fal', api, { ...LIPSYNC, ...model });
+  editYaml(repo, 'production/providers.yaml', (d) => Object.assign(d.providers.fal, { upload_url: api, ...provider }));
+  await ok(repo, ['new', 'scene', 'sc01', '--title', 'S']);
+  await ok(repo, ['new', 'shot', 'sc01-sh010', '--title', 'T', '--duration', '2']);
+  fillShot(repo, 'sc01-sh010', (s) => {
+    s.strategy = { capability: 'lip-sync', model: 'remote', notes: '' };
+    s.limits = { max_attempts: 1, budget_usd: 1 };
+  });
+  mkdirSync(join(repo, 'production/proposals'), { recursive: true });
+  for (const [role, name, data] of [['source_video', 'secret-title.mp4', VIDEO], ['audio', 'line.wav', AUDIO]] as const) {
+    writeFileSync(join(repo, 'production/proposals', name), data);
+    await ok(repo, ['reference', 'sc01-sh010', role, '--file', `proposals/${name}`]);
+  }
+  await ok(repo, ['shot', 'status', 'sc01-sh010', 'storyboarded']);
+  await ok(repo, ['request', 'spec', 'sc01-sh010']);
+  await ok(repo, ['approve', 'R-0002', '--yes']);
+  await ok(repo, ['shot', 'status', 'sc01-sh010', 'revision', '--note', 'again']);
+  return repo;
+}
+const KEY = { FAL_KEY: 'test-fal-key' };
+const records = (repo: string) => spawnSync('grep', ['-rlE', 'secret-[0-9]|s3cret|fal\\.media', join(repo, 'production')], { encoding: 'utf8' }).stdout;
+
+test('fal uploads: inputs go to storage with an expiry, the job gets URLs, and neither key nor URLs leak', async () => {
+  const f = await falStorage();
+  try {
+    const repo = await lipsyncShot(f.api.base);
+    await ok(repo, ['generate', 'sc01-sh010', '--dry-run'], KEY);
+    assert.equal(f.api.seen.length, 0, 'a dry run uploads nothing');
+    const out = await ok(repo, ['generate', 'sc01-sh010', '--prompt', 'they talk'], KEY);
+    assert.match(out, /takes no prompt: yours is not sent or recorded/);
+    const [a, b, submit] = f.api.seen;
+    for (const s of [a, b]) {
+      assert.equal(s.auth, 'Key test-fal-key');
+      for (const h of ['x-fal-object-lifecycle-preference', 'x-fal-object-lifecycle']) assert.deepEqual(JSON.parse(s.headers[h]), { expiration_duration_seconds: 3600 }, h);
+    }
+    assert.deepEqual([a.body, b.body], [{ file_name: 'input-1.mp4', content_type: 'video/mp4' }, { file_name: 'input-2.wav', content_type: 'audio/wav' }]);
+    assert.deepEqual(f.cdn.seen.map((s) => [s.method, s.auth, s.headers['content-type']]), [['PUT', undefined, 'video/mp4'], ['PUT', undefined, 'audio/wav']], 'no key at the upload host');
+    assert.deepEqual(f.cdn.seen.map((s) => s.body), [VIDEO, AUDIO]);
+    // No prompt field, no data URIs, and a start deadline inside the inputs' lifetime.
+    assert.deepEqual(submit.body, { sync_mode: 'cut_off', video_url: 'https://v3b.fal.media/files/b/secret-1/input-1.mp4', audio_url: 'https://v3b.fal.media/files/b/secret-2/input-2.wav' });
+    const deadline = Number(submit.headers['x-fal-request-start-timeout']);
+    assert.ok(deadline > 2600 && deadline <= 2700, `start deadline ${deadline}`);
+    assert.match(await ok(repo, ['jobs', 'poll'], KEY), /completed/);
+    const take = takeYaml(repo, 'scenes/sc01/shots/sh010/takes/t002');
+    assert.equal(take.request.prompt, '');
+    assert.deepEqual(take.request.inputs.map((i: any) => Object.keys(i)), [['role', 'path', 'sha256'], ['role', 'path', 'sha256']]);
+    assert.equal(records(repo), '', 'no uploaded URL in any record');
+    assert.doesNotMatch(out, /secret|s3cret/);
+    assert.match(await ok(repo, ['check']), /0 error\(s\)/);
+  } finally {
+    await f.close();
+  }
+});
+
+test('fal uploads: a failed upload uses no attempt, no budget and leaves no take', async () => {
+  for (const [opts, message] of [[{ initiate: 403 }, /uploading the inputs failed: .*HTTP 403: no uploads today\. No attempt or budget was used/], [{ put: 507 }, /uploading the inputs failed: PUT to fal storage: HTTP 507: .*storage is full/]] as const) {
+    const f = await falStorage(opts);
+    try {
+      const repo = await lipsyncShot(f.api.base);
+      const before = ledger(repo);
+      const r = await studio(repo, ['generate', 'sc01-sh010'], KEY);
+      assert.equal(r.code, 1);
+      assert.match(r.out, message);
+      assert.doesNotMatch(r.out, /secret|s3cret/);
+      assert.ok(!f.api.seen.some((s) => s.url === '/owner/lipsync'), 'nothing was submitted');
+      assert.deepEqual(ledger(repo), before);
+      assert.ok(!existsSync(join(repo, 'production/scenes/sc01/shots/sh010/takes/t001')));
+      assert.equal(shotYaml(repo, 'sc01-sh010').state.status, 'revision', 'the shot did not move');
+    } finally {
+      await f.close();
+    }
+  }
+  // The same when storage does not answer at all.
+  const repo = await lipsyncShot('http://127.0.0.1:9');
+  assert.match((await studio(repo, ['generate', 'sc01-sh010'], KEY)).out, /uploading the inputs failed: .*No attempt or budget was used/);
+  assert.ok(!existsSync(join(repo, 'production/scenes/sc01/shots/sh010/takes/t001')));
+});
+
+test('fal uploads: the expiry is a provider setting that cannot be turned off; only fal hosts get the key', async () => {
+  const f = await falStorage();
+  try {
+    const repo = await lipsyncShot(f.api.base, { upload_expires_s: 1200 });
+    await ok(repo, ['generate', 'sc01-sh010'], KEY);
+    assert.equal(JSON.parse(f.api.seen[0].headers['x-fal-object-lifecycle-preference']).expiration_duration_seconds, 1200);
+    assert.ok(Number(f.api.seen[2].headers['x-fal-request-start-timeout']) <= 900);
+    for (const [patch, message] of [[{ upload_expires_s: 0 }, /upload_expires_s: 0 is less than 600/], [{ upload_expires_s: 31536000 }, /is more than 86400/], [{ upload_url: 'https://fal.ai.example.com' }, /upload_url: must be a fal host/], [{ upload_url: 'https://notfal.ai' }, /upload_url: must be a fal host/]] as const) {
+      editYaml(repo, 'production/providers.yaml', (d) => Object.assign(d.providers.fal, { upload_url: f.api.base, upload_expires_s: 1200 }, patch));
+      assert.match((await studio(repo, ['providers'])).out, message);
+    }
+  } finally {
+    await f.close();
+  }
+});
+
+test('fal errors: recorded in full without inputs; a rejected job stays counted; expired inputs are explained', async () => {
+  const long = `must be a publicly accessible URL. ${'Details. '.repeat(60)}END`;
+  const f = await falStorage({
+    result: (res) => send(res, 422, { detail: [
+      { loc: ['body', 'video_url'], msg: long, type: 'value_error', url: 'https://docs.fal.ai/errors#value_error', input: 'https://v3b.fal.media/files/b/secret-1/input-1.mp4' },
+      { loc: ['body', 'audio_url'], msg: 'could not fetch https://v3b.fal.media/files/b/secret-2/input-2.wav', type: 'file_download_error', input: { audio_url: `data:audio/wav;base64,${'A'.repeat(5000)}` } },
+    ] }),
+  });
+  try {
+    const repo = await lipsyncShot(f.api.base);
+    await ok(repo, ['generate', 'sc01-sh010'], KEY);
+    await ok(repo, ['jobs', 'poll'], KEY);
+    const t = takeYaml(repo, 'scenes/sc01/shots/sh010/takes/t001');
+    assert.equal(t.status, 'failed');
+    assert.ok(t.error.includes(`body.video_url: ${long} [value_error]`), t.error);
+    assert.match(t.error, /body\.audio_url: could not fetch https:\/\/v3b\.fal\.media\/\[removed\] \[file_download_error\]/);
+    assert.match(t.error, /uploaded inputs are deleted after 3600s/);
+    assert.equal(records(repo).split('\n').filter((l) => l && !l.endsWith('take.yaml') && !l.endsWith('ledger.jsonl')).length, 0);
+    assert.doesNotMatch(readFileSync(join(repo, 'production/scenes/sc01/shots/sh010/takes/t001/take.yaml'), 'utf8'), /secret-|AAAA/);
+    // fal may bill an input error: it counts at the estimate, and as an attempt.
+    assert.equal(t.cost.source, 'unknown');
+    assert.equal(ledger(repo).at(-1).usd, 0.2);
+    assert.match((await studio(repo, ['generate', 'sc01-sh010'], KEY)).out, /attempt limit reached \(1\/1/);
+  } finally {
+    await f.close();
+  }
+  const g = await falStorage({ status: { status: 'COMPLETED', error: 'Request timed out', error_type: 'request_timeout' }, result: (res) => send(res, 504, { detail: 'Request timed out', error_type: 'request_timeout' }) });
+  try {
+    const repo = await lipsyncShot(g.api.base);
+    await ok(repo, ['generate', 'sc01-sh010'], KEY);
+    assert.match(await ok(repo, ['jobs', 'poll'], KEY), /Request timed out \(a job that has not started before its uploaded inputs expire is dropped/);
+  } finally {
+    await g.close();
+  }
+  // No answer for a finished job is not a failure: the next poll fetches it again.
+  let drop = true;
+  const h = await falStorage({ result: (res, base) => {
+    if (!drop) return send(res, 200, { video: { url: `${base}/out.mp4`, content_type: 'video/mp4' } });
+    drop = false;
+    res.destroy();
+  } });
+  try {
+    const repo = await lipsyncShot(h.api.base);
+    await ok(repo, ['generate', 'sc01-sh010'], KEY);
+    assert.match(await ok(repo, ['jobs', 'poll'], KEY), /status check failed/);
+    assert.match(await ok(repo, ['jobs', 'poll'], KEY), /completed/);
+  } finally {
+    await h.close();
+  }
+});
+
+test('prompt field: sent by default, renamed or absent per model, and never to a lip-sync-only model', () => {
+  const req = { prompt: 'p', params: {} };
+  const m = (capabilities: string[], params?: object) => ({ capabilities, ...(params ? { params } : {}) });
+  assert.deepEqual(mapParams(m(['image-to-video']), req), { prompt: 'p' });
+  assert.deepEqual(mapParams(m(['image-to-video'], { prompt: 'text_prompt' }), req), { text_prompt: 'p' });
+  assert.deepEqual(mapParams(m(['video-to-video'], { prompt: null }), req), {});
+  assert.deepEqual(mapParams(m(['lip-sync'], {}), req), {});
+  assert.deepEqual(mapParams(m(['lip-sync'], { prompt: 'prompt' }), req), { prompt: 'p' });
+  assert.ok(takesPrompt(m(['lip-sync', 'video-to-video'])));
+  assert.equal(errorText('Inline data: URIs are not supported'), 'Inline data: URIs are not supported');
+  assert.equal(errorText({ reason: 'bad', input: 'x'.repeat(99) }), '{"reason":"bad"}');
+  assert.match(errorText('x'.repeat(9000)), /\[1000 more characters\]$/);
 });
 
 test('OpenRouter adapter: async video with frame images, provider-reported cost, authenticated unsigned URLs only on its host', async () => {

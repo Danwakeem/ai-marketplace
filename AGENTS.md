@@ -39,7 +39,7 @@ tests/                               # node --test suites and the end-to-end lif
 
 Edit `plugins/<team>/definitions/` (format: `plugins/engineering-team/definitions/README.md`), then run `node scripts/generate-agents.ts` and commit the definitions and generated files together. The generator covers every plugin with a `definitions/` directory and refuses names two plugins would both install. The engineering team's record templates in the setup skill's `templates/managed/work/templates/` are generated from `skills/work-contract/SKILL.md`; the guard in `plugins/engineering-team/hooks/` is copied into other teams.
 
-The animation studio's project tooling (`plugins/animation-studio/skills/animation-studio-setup/templates/managed/`) is plain ESM JavaScript on Node built-ins; its tests are `tests/studio-*.test.ts`. `tests/studio-live-smoke.ts` calls a paid provider and is opt-in only.
+The animation studio's project tooling (`plugins/animation-studio/skills/animation-studio-setup/templates/managed/`) is plain ESM JavaScript on Node built-ins; its tests are `tests/studio-*.test.ts`. `tests/studio-live-smoke.ts` (a paid provider) and `tests/studio-live-upload.ts` (fal storage) contact live services and are opt-in only.
 
 ## Conventions
 

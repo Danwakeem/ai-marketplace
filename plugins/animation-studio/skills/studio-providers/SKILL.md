@@ -13,7 +13,7 @@ live. Agents read it (`scripts/studio providers`); the owner changes it (agents 
 
 ```yaml
 providers:
-  fal: {type: fal, credential_env: FAL_KEY, billing_credential_env: null, base_url: https://queue.fal.run}
+  fal: {type: fal, credential_env: FAL_KEY, billing_credential_env: null, base_url: https://queue.fal.run, upload_expires_s: 3600}
 models:
   <key>:                         # the name shots and commands use
     provider: fal
@@ -38,7 +38,9 @@ Input roles: `first_frame`, `last_frame`, `intermediate_frame`, `reference_image
 `reference_video`, `motion_reference`, `pose`, `depth`, `audio`, `source_video`, `source_image`.
 `params` maps normalized names (`prompt`, `negative_prompt`, `duration_s`, `aspect_ratio`,
 `resolution`, `seed`, `count`, `text`, `voice`) to request fields; `field:int`, `field:string`
-and `field:number` cast the value. `--param key=value` on a command adds a raw field for one job.
+and `field:number` cast the value. The prompt goes to `prompt` unless `params.prompt` names another
+field; `prompt: null` says the model has none (the default for models that only do lip-sync), and
+`generate` then needs no prompt. `--param key=value` on a command adds a raw field for one job.
 
 Never assume a provider can do something it does not list. `scripts/studio generate` refuses a
 model without the shot's capability, inputs it does not accept, more inputs than `max`, or
@@ -66,9 +68,20 @@ Write the choice and the reason in `spec.strategy` (`model`, `notes`).
 | `fal` | any queue model: submit, status, result, cancel | estimate; the billed cost when `billing_credential_env` names an admin key (billing events API) | follows fal's queue API docs; not exercised against the live service by the test suite |
 | `openrouter` | video (async) and images (sync) | `usage.cost` from the response | follows OpenRouter's video and image API docs; not exercised live |
 
-Inputs are sent as data URIs (base64). OpenRouter accepts them for frame images and references;
-fal accepts them for some models only. If a fal model rejects them, it needs hosted URLs, which
-this release cannot upload: choose another model or provider for that input.
+Local inputs:
+
+- **fal**: uploaded to fal storage just before the job, which gets their URLs (every fal model
+  accepts those). Anyone with such a URL can read the file until it expires, so the files delete
+  themselves after `upload_expires_s` (default 3600, from 600 to 86400; there is no "forever"), and
+  the URLs are never recorded or printed: records keep the local path and sha256. A job that no
+  runner has started within three quarters of that time is dropped by fal. Raise the setting for a
+  model with long queues. Up to 90 MB per file.
+- **OpenRouter**: sent inside the request as data URIs.
+
+A failed upload uses no attempt and no budget: run the command again. A job the model rejects after
+it was queued (for example HTTP 422 for an input) counts as an attempt and at its estimate,
+because fal may bill it; with `billing_credential_env` the billed cost is used once fal reports it,
+otherwise the owner corrects it with `scripts/studio ledger adjust`.
 
 Untrusted data: output URLs must be https (or localhost), the credential is sent only to the
 provider's own host, downloads are size-limited (`media.max_download_mb`), and output file names

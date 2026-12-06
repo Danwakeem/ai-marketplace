@@ -1,6 +1,7 @@
 // Provider capability registry (production/providers.yaml) and thin provider adapters.
 //
 // Every adapter has the same interface:
+//   upload?(ctx)         -> sent-along data for submit (ctx.uploaded); runs before anything is recorded
 //   submit(ctx)          -> { jobId, statusUrl?, responseUrl?, cancelUrl?, immediate? }
 //   status(ctx, job)     -> { state: queued|running|completed|failed|cancelled, outputs, costUsd, costSource, error }
 //   cancel?(ctx, job)
@@ -9,12 +10,14 @@
 //
 // Provider responses, URLs and metadata are untrusted: only https URLs (or loopback http for
 // a local provider) are fetched, the credential is sent only to the provider's own host,
-// output file names never come from the provider, and downloads are size-limited.
+// output file names never come from the provider, and downloads are size-limited. Error texts
+// are recorded without embedded data and without file URLs (an uploaded input is readable by
+// anyone who has its URL).
 
 import { existsSync, readFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { StudioError, loadDoc, prod, writeAtomic } from './project.mjs';
+import { StudioError, loadDoc, prod, sha256, writeAtomic } from './project.mjs';
 import { png, wav, testVideo, mediaType } from './media.mjs';
 
 export const CAPABILITY_ROLES = {
@@ -45,6 +48,9 @@ export function loadRegistry(root) {
   for (const [id, p] of Object.entries(reg.providers)) {
     if (p.type !== 'mock' && !p.credential_env) problems.push(`providers.${id}: credential_env (the NAME of the environment variable) is required`);
     if (p.base_url && !/^https:\/\/|^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/.test(p.base_url)) problems.push(`providers.${id}.base_url: must be https (or http on localhost)`);
+    if ((p.upload_url || p.upload_expires_s) && p.type !== 'fal') problems.push(`providers.${id}: upload_url and upload_expires_s are for fal`);
+    // The upload request carries the key, so it goes to fal's own hosts only.
+    if (p.upload_url && !/^https:\/\/([a-z0-9-]+\.)*fal\.(ai|run)(\/|$)|^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/.test(p.upload_url)) problems.push(`providers.${id}.upload_url: must be a fal host (https)`);
   }
   if (problems.length) throw new StudioError(`production/providers.yaml:\n  ${problems.join('\n  ')}`);
   return reg;
@@ -138,12 +144,40 @@ export async function json(url, opts) {
     /* not JSON */
   }
   if (!res.ok) {
-    const msg = data?.detail ?? data?.error?.message ?? data?.error ?? text.slice(0, 300);
-    const err = new StudioError(`${opts?.method ?? 'GET'} ${redact(url)}: HTTP ${res.status}: ${typeof msg === 'string' ? msg : JSON.stringify(msg).slice(0, 300)}`);
+    const err = new StudioError(`${opts?.method ?? 'GET'} ${redact(url)}: HTTP ${res.status}: ${errorText(data?.detail ?? data?.error?.message ?? data?.error ?? text)}`);
     err.status = res.status;
+    err.types = [data?.error_type, ...(Array.isArray(data?.detail) ? data.detail.map((d) => d?.type) : [])].filter((t) => typeof t === 'string');
     throw err;
   }
   return data;
+}
+
+// errorText: a provider's error in full, for the record. Validation errors echo the offending
+// input (embedded media, a file URL, the whole request): that part is dropped, and data and
+// URLs inside the remaining text are removed.
+const MAX_ERROR = 8000;
+export function errorText(e) {
+  const one = (d) => {
+    if (!d || typeof d !== 'object' || typeof d.msg !== 'string') return typeof d === 'string' ? d : JSON.stringify(d, (k, v) => (k === 'input' ? undefined : v));
+    const ctx = d.ctx && Object.keys(d.ctx).length ? ` ${JSON.stringify(d.ctx)}` : '';
+    return `${Array.isArray(d.loc) ? `${d.loc.join('.')}: ` : ''}${d.msg}${d.type ? ` [${d.type}]` : ''}${ctx}`;
+  };
+  const text = scrub((Array.isArray(e) ? e.map(one).join('; ') : one(e)) ?? '');
+  return text.length > MAX_ERROR ? `${text.slice(0, MAX_ERROR)} [${text.length - MAX_ERROR} more characters]` : text;
+}
+
+function scrub(text) {
+  return String(text)
+    .replace(/data:([a-z0-9.+-]+\/[a-z0-9.+-]+)?(;[a-z0-9=._-]+)*,[A-Za-z0-9+/=_%-]*/gi, (m, type) => `data:${type ?? ''},[${m.length} characters removed]`)
+    .replace(/https?:\/\/[^\s"'<>\\)\]}]+/gi, (m) => {
+      try {
+        const u = new URL(m);
+        return u.pathname === '/' && !u.search ? u.origin : `${u.origin}/[removed]`;
+      } catch {
+        return '[url removed]';
+      }
+    })
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim();
 }
 
 function redact(url) {
@@ -178,11 +212,18 @@ export function dataUri(abs) {
   return `data:${mediaType(abs)};base64,${readFileSync(abs).toString('base64')}`;
 }
 
+// takesPrompt: whether the model has a prompt field. params.prompt names it, null says there is
+// none; without either, every model has one except those that only do lip-sync.
+export function takesPrompt(model) {
+  if (model.params && 'prompt' in model.params) return model.params.prompt !== null;
+  return !model.capabilities.every((c) => c === 'lip-sync');
+}
+
 // providerBody: the registry's normalized -> provider field mapping. 'field:int' and
 // 'field:string' cast the value; unmapped normalized params are not sent.
 export function mapParams(model, request) {
   const body = { ...(model.fixed ?? {}) };
-  const map = { prompt: 'prompt', ...(model.params ?? {}) };
+  const map = { ...(takesPrompt(model) ? { prompt: 'prompt' } : {}), ...(model.params ?? {}) };
   const norm = { prompt: request.prompt, negative_prompt: request.negative_prompt, ...request.params };
   for (const [k, v] of Object.entries(norm)) {
     if (v === null || v === undefined || v === '') continue;
@@ -257,10 +298,64 @@ function falHeaders(ctx) {
   return { Authorization: `Key ${ctx.credential}`, 'Content-Type': 'application/json' };
 }
 
+// Local inputs are uploaded to fal storage and sent as URLs, which every model accepts (some
+// refuse data URIs). Two steps, as in fal's docs and clients (checked 2026-12-06):
+//   POST {upload_url}/storage/upload/initiate?storage_type=fal-cdn-v3 -> upload_url, file_url
+//   PUT the bytes to upload_url (presigned: the key is never sent there)
+// The expiry goes in a header on the first step. fal documents
+// X-Fal-Object-Lifecycle-Preference for it; its JavaScript client sends X-Fal-Object-Lifecycle
+// and its Python client both, so both are sent. fal returns nothing that confirms the expiry.
+const FAL_UPLOAD_EXPIRES_S = 3600;
+const FAL_UPLOAD_MAX = 90 * 1024 * 1024; // larger files need fal's multipart upload
+
+async function falUpload(ctx) {
+  const expires = ctx.provider.upload_expires_s ?? FAL_UPLOAD_EXPIRES_S;
+  const base = (ctx.provider.upload_url || 'https://rest.fal.ai').replace(/\/$/, '');
+  const startedAt = Date.now();
+  const files = ctx.inputs.map((i) => ({ i, data: readFileSync(i.abs) }));
+  for (const { i, data } of files) {
+    if (sha256(data) !== i.sha256) throw new StudioError(`input ${i.path} changed while the job was prepared`);
+    if (data.length > FAL_UPLOAD_MAX) throw new StudioError(`input ${i.path} is ${Math.ceil(data.length / 1048576)} MB; uploads are limited to ${FAL_UPLOAD_MAX / 1048576} MB`);
+  }
+  const urls = new Map();
+  const lifecycle = JSON.stringify({ expiration_duration_seconds: expires });
+  for (const { i, data } of files) {
+    if (urls.has(i.sha256)) continue;
+    const type = mediaType(i.abs);
+    const r = await json(`${base}/storage/upload/initiate?storage_type=fal-cdn-v3`, {
+      method: 'POST', headers: { ...falHeaders(ctx), 'X-Fal-Object-Lifecycle-Preference': lifecycle, 'X-Fal-Object-Lifecycle': lifecycle },
+      // A neutral name: the local one may say more than the model needs.
+      body: JSON.stringify({ file_name: `input-${urls.size + 1}${extname(i.abs).toLowerCase()}`, content_type: type }),
+    });
+    if (!urlAllowed(r?.upload_url) || !urlAllowed(r?.file_url)) throw new StudioError('fal storage returned no usable upload_url and file_url');
+    let res;
+    try {
+      res = await http(r.upload_url, { method: 'PUT', headers: { 'Content-Type': type }, body: data, timeoutMs: 600000 });
+    } catch (e) {
+      throw new StudioError(`PUT to fal storage: ${/timed out/.test(e.message) ? 'timed out' : 'the connection failed'}`);
+    }
+    if (!res.ok) throw new StudioError(`PUT to fal storage: HTTP ${res.status}: ${errorText((await res.text()).slice(0, 2000))}`);
+    urls.set(i.sha256, r.file_url);
+  }
+  // fal drops a job that no runner has started by this deadline, so a long queue cannot outlive
+  // the inputs. A quarter of their lifetime is left for the runner to fetch them.
+  const startTimeout = Math.floor(expires * 0.75 - (Date.now() - startedAt) / 1000);
+  if (startTimeout < 60) throw new StudioError('the uploads took too long: the inputs would expire before the job could start (raise upload_expires_s in production/providers.yaml)');
+  return { urls, startTimeout };
+}
+
+// falFailure: the recorded error, with what an expired or unreachable input means.
+function falFailure(text, types, ctx) {
+  const uploads = ctx.take.request.inputs.length > 0;
+  if (uploads && types.includes('file_download_error')) return `${text} (uploaded inputs are deleted after ${ctx.provider.upload_expires_s ?? FAL_UPLOAD_EXPIRES_S}s; if the job ran later than that, generate again)`;
+  if (uploads && types.includes('request_timeout')) return `${text} (a job that has not started before its uploaded inputs expire is dropped; generate again, or raise upload_expires_s in production/providers.yaml)`;
+  return text;
+}
+
 function falInputs(ctx, body) {
   for (const i of ctx.inputs) {
     const spec = ctx.model.inputs[i.role];
-    const v = dataUri(i.abs);
+    const v = ctx.uploaded.urls.get(i.sha256);
     if ((spec.max ?? 1) > 1) (body[spec.field] ??= []).push(v);
     else body[spec.field] = v;
   }
@@ -292,11 +387,14 @@ function findOutputs(result, paths) {
 }
 
 const fal = {
+  upload: falUpload,
   async submit(ctx) {
     const base = (ctx.provider.base_url || 'https://queue.fal.run').replace(/\/$/, '');
     const body = mapParams(ctx.model, ctx.request);
     falInputs(ctx, body);
-    const r = await json(`${base}/${ctx.model.endpoint}`, { method: 'POST', headers: falHeaders(ctx), body: JSON.stringify(body) });
+    const headers = falHeaders(ctx);
+    if (ctx.inputs.length) headers['X-Fal-Request-Start-Timeout'] = String(ctx.uploaded.startTimeout);
+    const r = await json(`${base}/${ctx.model.endpoint}`, { method: 'POST', headers, body: JSON.stringify(body) });
     if (!r?.request_id) throw new StudioError('fal: the submit response has no request_id');
     return { jobId: r.request_id, statusUrl: r.status_url ?? null, responseUrl: r.response_url ?? null, cancelUrl: r.cancel_url ?? null };
   },
@@ -306,13 +404,21 @@ const fal = {
     if (s.status === 'IN_QUEUE') return { state: 'queued', outputs: [] };
     if (s.status === 'IN_PROGRESS') return { state: 'running', outputs: [] };
     if (s.status !== 'COMPLETED') return { state: 'running', outputs: [], note: `unrecognized fal status ${String(s.status).slice(0, 40)}` };
-    if (s.error) return { state: 'failed', outputs: [], costUsd: null, costSource: 'unknown', error: `fal: ${String(s.error_type ?? '')} ${String(s.error).slice(0, 300)}`.trim() };
+    // A failed job may still be billed (fal charges input errors a runner spent time on), so
+    // without a billing event its cost is unknown and stays counted at the estimate.
+    const failed = async (text, types) => {
+      const c = await falCost(ctx, job);
+      return { state: 'failed', outputs: [], ...(c.costSource === 'provider' ? c : { costUsd: null, costSource: 'unknown' }), error: falFailure(text, types, ctx) };
+    };
     let result;
     try {
       result = await json(job.response_url, { headers: falHeaders(ctx) });
     } catch (e) {
-      return { state: 'failed', outputs: [], costUsd: null, costSource: 'unknown', error: e.message };
+      // The status has a summary; the result has the model's own error, such as which input.
+      if (!e.status) throw e; // no answer: the next poll fetches the result again
+      return failed(e.message, [s.error_type, ...(e.types ?? [])]);
     }
+    if (s.error) return failed(`fal: ${s.error_type ? `${errorText(s.error_type)} ` : ''}${errorText(s.error)}`, [s.error_type]);
     const outputs = findOutputs(result, ctx.model.output_paths).map((o) => ({ ...o, auth: false }));
     const cost = await falCost(ctx, job);
     if (!outputs.length) return { state: 'failed', outputs: [], ...cost, error: 'fal: the result contains no output URL (set output_paths for this model in providers.yaml)' };
@@ -382,7 +488,7 @@ const openrouter = {
     const cost = typeof r?.usage?.cost === 'number' ? { costUsd: r.usage.cost, costSource: 'provider' } : { costUsd: null, costSource: 'estimate' };
     if (r.status === 'pending') return { state: 'queued', outputs: [] };
     if (r.status === 'in_progress') return { state: 'running', outputs: [] };
-    if (r.status === 'failed' || r.status === 'expired') return { state: 'failed', outputs: [], costUsd: 0, costSource: 'provider', error: `openrouter: ${r.status}${r.error ? `: ${String(r.error.message ?? r.error).slice(0, 300)}` : ''}` };
+    if (r.status === 'failed' || r.status === 'expired') return { state: 'failed', outputs: [], costUsd: 0, costSource: 'provider', error: `openrouter: ${r.status}${r.error ? `: ${errorText(r.error.message ?? r.error)}` : ''}` };
     if (r.status === 'cancelled') return { state: 'cancelled', outputs: [], costUsd: 0, costSource: 'provider', error: 'openrouter: cancelled' };
     if (r.status !== 'completed') return { state: 'running', outputs: [] };
     const signed = (r.urls ?? []).map((u) => ({ url: u, auth: false }));
