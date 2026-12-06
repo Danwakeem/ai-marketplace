@@ -234,7 +234,7 @@ refuses jobs a model does not declare support for.
 | Integration | In this release | Notes |
 | --- | --- | --- |
 | mock | adapter | offline, free; FFmpeg test patterns, PNG, WAV |
-| fal | adapter (queue API) | any fal model, including ElevenLabs TTS, music and sound effects and lip-sync models; billed cost via the billing events API when an admin key is configured, otherwise the estimate |
+| fal | adapter (queue API, inputs uploaded to fal storage with an expiry) | any fal model, including ElevenLabs TTS, music and sound effects and lip-sync models; billed cost via the billing events API when an admin key is configured, otherwise the estimate |
 | OpenRouter | adapter (video async, images sync) | `usage.cost` recorded per job |
 | fal MCP, OpenRouter MCP, ElevenLabs MCP | reuse for discovery only | generating through them bypasses the ledger: deny their generation tools to the studio agents |
 | ComfyUI (local, Comfy Cloud) | not an adapter | use by hand, attach results with `--file`; custom nodes run code on the server |
@@ -293,7 +293,7 @@ Verified here (offline, `scripts/check`):
   is never resubmitted, reconcile records the job id, and a fresh clone on "another machine"
   collects the result without a second submission.
 - fal and OpenRouter adapters against local fake servers that follow their documented APIs:
-  request shapes, auth headers, credentials never sent to output hosts (except OpenRouter's
+  request shapes, input uploads with their expiry and their failures, auth headers, credentials never sent to output hosts (except OpenRouter's
   unsigned URLs on its own host), refused requests released, untrusted URLs not fetched.
 - Generation, installation next to the engineering team, collision detection, guard decisions
   for every agent, and the guard failing closed without Node.
@@ -312,8 +312,10 @@ Not verified, or limited:
   handled from the release notes but not exercised.
 - Codex was not available on the development machine; Codex files are generated and unit-tested
   only.
-- Inputs are sent to providers as data URIs; fal models that accept only hosted URLs cannot be
-  used for image inputs in this release (no fal storage upload).
+- fal storage uploads follow fal's documentation and client sources as of 2026-12-06 and are tested
+  against fakes only. fal does not confirm a file's expiry when it is uploaded:
+  `STUDIO_LIVE=1 FAL_KEY=... node tests/studio-live-upload.ts` uploads a few bytes and watches them
+  disappear (it runs no model). Files over 90 MB are refused (no multipart upload).
 - No ComfyUI adapter; no subtitle burn-in or text title rendering (use pre-rendered clips).
 - Asset reviews are reported in prose, not as review manifests.
 - One director session at a time per production; concurrent edits on two machines can conflict

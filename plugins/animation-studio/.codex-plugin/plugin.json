@@ -1,6 +1,6 @@
 {
   "name": "animation-studio",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A portable AI animation studio (director, storyboard artist, art director, cinematographer, animator, continuity supervisor, editor) with shot contracts, budget-enforced generation, owner approvals and file-based production state.",
   "author": {
     "name": "Danwakeem",

@@ -61,6 +61,22 @@
             "null"
           ]
         },
+        "upload_expires_s": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 600,
+          "maximum": 86400,
+          "description": "fal: uploaded inputs delete themselves after this many seconds (default 3600)"
+        },
+        "upload_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "fal: storage API host (default https://rest.fal.ai)"
+        },
         "notes": {
           "type": "string"
         }
@@ -291,9 +307,12 @@
         "params": {
           "type": "object",
           "additionalProperties": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
-          "description": "normalized name -> provider field (prompt, negative_prompt, duration_s, aspect_ratio, resolution, seed, count, text, voice)"
+          "description": "normalized name -> provider field (prompt, negative_prompt, duration_s, aspect_ratio, resolution, seed, count, text, voice); prompt: null for a model without a prompt field"
         },
         "fixed": {
           "type": "object",

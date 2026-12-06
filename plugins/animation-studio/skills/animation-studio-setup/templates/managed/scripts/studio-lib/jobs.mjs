@@ -1,7 +1,8 @@
 // Generation jobs: authorize, estimate, reserve, submit, record, poll, download, charge.
 //
 // Order of operations for every paid job (all under the production lock until the provider
-// job id is on disk):
+// job id is on disk). Local inputs are uploaded between 2 and 3 where the provider needs URLs:
+// a failed upload leaves no take, reservation or used attempt.
 //   1. authorize: the shot spec version is approved (shots) or the job is under the loose-job
 //      limit (images and audio); the provider is allowed; the attempt limit is not reached
 //   2. estimate from the registry (unknown price: the configured reserve, or refuse)
@@ -19,7 +20,7 @@ import {
 } from './project.mjs';
 import { append, refusals, summarize, round } from './ledger.mjs';
 import {
-  loadRegistry, getModel, estimate, capabilityProblems, adapterFor, download, authHeader,
+  loadRegistry, getModel, estimate, capabilityProblems, adapterFor, download, authHeader, takesPrompt,
 } from './providers.mjs';
 import { extensionFor, probe, mediaType } from './media.mjs';
 
@@ -85,6 +86,14 @@ function readPrompt(opts) {
   return opts.prompt ?? '';
 }
 
+// promptFor: the prompt as it is sent; a model without a prompt field gets, and records, none.
+function promptFor(model, opts, out, n) {
+  const prompt = readPrompt(opts);
+  if (!prompt || takesPrompt(model)) return prompt;
+  if (n === 0) log(out, 'note      this model takes no prompt: yours is not sent or recorded');
+  return '';
+}
+
 function context(root, reg, take, providerId, inputs, extra = {}) {
   const { model, provider } = getModel(reg, take.model);
   const cred = provider.type === 'mock' ? null : credential(root, provider.credential_env);
@@ -99,7 +108,7 @@ function context(root, reg, take, providerId, inputs, extra = {}) {
 // returns the take document to create (or throws to refuse).
 async function submitTake(root, { prepare, dryRun, out, raw }) {
   return withLockAsync(root, async () => {
-    const { dir, take, reg, providerId, inputs, shotCap = null } = prepare();
+    const { dir, take, reg, providerId, inputs, shotCap = null, commit = () => {} } = prepare();
     const reasons = refusals(root, { estimate: take.estimate_usd, shot: take.target.shot, shotCap });
     if (!dryRun) {
       const limit = loadProduction(root).defaults.max_parallel_jobs;
@@ -107,6 +116,16 @@ async function submitTake(root, { prepare, dryRun, out, raw }) {
       if (busy >= limit) reasons.push(`${busy} job(s) are already in flight (defaults.max_parallel_jobs is ${limit}); collect them with \`scripts/studio jobs poll\` first`);
     }
     if (reasons.length) throw new StudioError(`not submitted: ${reasons.join('; ')}`);
+    const ctx = context(root, reg, take, providerId, inputs, { raw });
+    const adapter = adapterFor(ctx.provider);
+    if (!dryRun && inputs.length && adapter.upload && ctx.credential) {
+      try {
+        ctx.uploaded = await adapter.upload(ctx);
+      } catch (e) {
+        throw new StudioError(`not submitted: uploading the inputs failed: ${e.message}. No attempt or budget was used`);
+      }
+    }
+    commit();
     saveTake(root, dir, take);
     const ref = rel(root, dir);
     append(root, { type: 'reserve', usd: take.estimate_usd, take: ref, shot: take.target.shot, source: take.estimate_source === 'registry' ? 'registry' : 'unknown-reserve', by: 'studio' });
@@ -118,7 +137,6 @@ async function submitTake(root, { prepare, dryRun, out, raw }) {
       log(out, `dry-run   ${ref}  ${take.model}  estimate $${take.estimate_usd.toFixed(2)}  (not submitted)`);
       return { ref, take };
     }
-    const ctx = context(root, reg, take, providerId, inputs, { raw });
     if (ctx.provider.type !== 'mock' && !ctx.credential) {
       take.status = 'cancelled';
       take.error = `the ${ctx.provider.credential_env} environment variable is not set; nothing was submitted`;
@@ -130,7 +148,7 @@ async function submitTake(root, { prepare, dryRun, out, raw }) {
     saveTake(root, dir, take);
     let sub;
     try {
-      sub = await adapterFor(ctx.provider).submit(ctx);
+      sub = await adapter.submit(ctx);
     } catch (e) {
       if (e.status) {
         // The provider answered with an error: the job was refused, nothing to charge.
@@ -211,12 +229,12 @@ export async function generateShot(root, shotId, opts) {
         }
         const inputs = shotInputs(root, spec, opts.ignoreRoles ?? []);
         const request = {
-          prompt: readPrompt(opts),
+          prompt: promptFor(model, opts, out, n),
           negative_prompt: opts.negativePrompt ?? null,
           params: clean({ duration_s: opts.duration ?? spec.duration_s, aspect_ratio: spec.aspect_ratio, resolution: opts.resolution, seed: opts.seed }),
           inputs: inputs.map(({ role, path, sha256 }) => ({ role, path, sha256 })),
         };
-        if (!request.prompt) throw new StudioError('a prompt is required (--prompt or --prompt-file)');
+        if (!request.prompt && takesPrompt(model)) throw new StudioError('a prompt is required (--prompt or --prompt-file)');
         const problems = capabilityProblems(model, spec.strategy.capability, request, inputs);
         if (problems.length) throw new StudioError(`${shotId}: ${modelId} cannot run this shot:\n  ${problems.join('\n  ')}`);
         const cost = priced(root, production, model, request);
@@ -231,11 +249,12 @@ export async function generateShot(root, shotId, opts) {
           provider: providerId, model: modelId, endpoint: model.endpoint, kind: model.kind, capability: spec.strategy.capability,
           request, idempotency_key: key, estimate_usd: cost.usd, estimate_source: cost.source,
         });
-        if (!dryRun && shot.doc.state.status === 'revision') {
+        const commit = () => {
+          if (dryRun || shot.doc.state.status !== 'revision') return;
           transition(shot, 'generating', 'studio', 'retake under the approved spec');
           saveShot(root, shot);
-        }
-        return { dir, take, reg, providerId, inputs, shotCap };
+        };
+        return { dir, take, reg, providerId, inputs, shotCap, commit };
       },
     });
   }
@@ -261,11 +280,11 @@ export async function generateLoose(root, dirArg, opts) {
   const dryRun = opts.dryRun || production.generation.mode === 'dry-run';
   const inputs = looseInputs(root, opts.refs ?? []);
   const request = {
-    prompt: readPrompt(opts), negative_prompt: opts.negativePrompt ?? null,
+    prompt: promptFor(model, opts, out, 0), negative_prompt: opts.negativePrompt ?? null,
     params: clean({ count: opts.count, aspect_ratio: opts.aspect, resolution: opts.resolution, seed: opts.seed, duration_s: opts.duration, text: opts.text, voice: opts.voice }),
     inputs: inputs.map(({ role, path, sha256 }) => ({ role, path, sha256 })),
   };
-  if (!request.prompt && !request.params.text) throw new StudioError('a prompt is required (--prompt or --prompt-file)');
+  if (!request.prompt && !request.params.text && takesPrompt(model)) throw new StudioError('a prompt is required (--prompt or --prompt-file)');
   const problems = capabilityProblems(model, capability, request, inputs);
   if (problems.length) throw new StudioError(`${opts.model} cannot run this job:\n  ${problems.join('\n  ')}`);
   const cost = priced(root, production, model, request);

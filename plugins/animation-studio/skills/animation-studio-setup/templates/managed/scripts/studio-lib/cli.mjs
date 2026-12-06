@@ -47,6 +47,7 @@ Assets
 Generation (paid; budget-checked)
   estimate <shot> [--model M] [--duration S]
   generate <shot> (--prompt P | --prompt-file F) [--model M] [--takes N] [--duration S]
+           (no prompt for models without a prompt field, such as lip-sync)
            [--resolution R] [--seed N] [--negative P] [--param k=v]... [--ignore-role R]... [--again] [--dry-run]
   generate-media <dir> --model M (--prompt P | --prompt-file F) [--ref ROLE=PATH]... [--count N]
            [--aspect A] [--resolution R] [--duration S] [--text T] [--voice V] [--capability C] [--dry-run]

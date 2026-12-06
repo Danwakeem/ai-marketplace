@@ -62,11 +62,11 @@ sync-lipsync:
   inputs:
     source_video: {field: video_url}
     audio: {field: audio_url}
-  params: {}
+  params: {prompt: null}   # the model has no prompt field
   fixed: {sync_mode: cut_off}
   output_paths: [video.url]
   pricing: {per: unknown, usd: null, source: "look up: fal pricing API"}
-  verified: "2026-12-04 fal OpenAPI schema (video_url and audio_url required; sync_mode cut_off|loop|bounce|silence|remap)"
+  verified: "2026-12-04 fal OpenAPI schema (video_url and audio_url required, hosted URLs only; no prompt; sync_mode cut_off|loop|bounce|silence|remap)"
 
 elevenlabs-tts:
   provider: fal
