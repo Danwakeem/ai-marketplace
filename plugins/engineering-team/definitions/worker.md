@@ -44,7 +44,10 @@ permissions:
     resource: "*docs/architecture/decisions/*"
     effect: deny
   - action: edit
-    resource: "*adr/*"
+    resource: "adr/*"
+    effect: deny
+  - action: edit
+    resource: "*/adr/*"
     effect: deny
   - action: edit
     resource: "*work/tasks/*/verification.md"

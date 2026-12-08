@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 // @ts-ignore: plain JavaScript module shipped with the plugin
-import { wildcard, splitShell, evaluate, agentFor, decide } from '../plugins/engineering-team/hooks/guard.mjs';
+import { wildcard, evaluate, agentFor, decide } from '../plugins/engineering-team/hooks/guard.mjs';
 import { PLUGIN, tmp, cleanup } from './helpers.ts';
 
 after(cleanup);
@@ -27,17 +27,11 @@ test('wildcards match OpenCode semantics', () => {
   assert.equal(decide([{ action: 'edit', resource: '*', effect: 'deny' }, { action: 'edit', resource: '*.md', effect: 'allow' }], 'edit', 'a.md'), 'allow', 'last match wins');
 });
 
-test('shell commands split into simple commands; unanalysable ones are flagged', () => {
-  assert.deepEqual(splitShell('cd x && git status; git push origin t-1 | cat'), ['cd x', 'git status', 'git push origin t-1', 'cat']);
-  assert.deepEqual(splitShell('FOO=1 BAR="a b" env git push'), ['git push']);
-  assert.deepEqual(splitShell('/usr/bin/git push'), ['/usr/bin/git push', 'git push']);
-  assert.deepEqual(splitShell("echo 'a && b' \"c;d\""), ["echo 'a && b' \"c;d\""]);
-  assert.deepEqual(splitShell('make 2>&1 >log'), ['make 2>&1 >log'], '>& is a redirection, not a separator');
-  assert.deepEqual(splitShell('(git push)'), ['git push']);
-  for (const bad of ['echo $(git push)', 'echo `git push`', 'eval "git push"', 'bash -c "git push"', 'sh -lc x', 'diff <(a) <(b)', 'echo "unterminated', 'xargs git push']) {
-    assert.equal(splitShell(bad), null, bad);
+test('every command in a line is checked; text is not; what cannot be analysed is refused', () => {
+  for (const c of ['cd x && git push', 'git status; git push origin t-1 | cat', 'FOO=1 BAR="a b" env git push', '(git push)', 'echo $(git push)', 'echo `git push`', 'eval "git push"', 'bash -c "git push"', 'sh -lc x', 'diff <(a) <(b)', 'echo "unterminated', 'xargs git push']) {
+    assert.equal(call('reviewer', 'Bash', { command: c }).effect, 'deny', c);
   }
-  assert.deepEqual(splitShell("echo '$(not substituted)'"), ["echo '$(not substituted)'"], 'single quotes are literal');
+  for (const c of ["echo 'a && git push' \"c; git push\"", "echo '$(git push)'", 'make 2>&1 >log']) assert.equal(call('reviewer', 'Bash', { command: c }).effect, 'allow', c);
 });
 
 test('reviewer: may write only verification.md and scratch; may not commit, push or merge', () => {
@@ -64,9 +58,16 @@ test('reviewer: may write only verification.md and scratch; may not commit, push
 test('shell rules see through ordinary ways of writing the same command', () => {
   for (const c of [
     'git -C /repo/.worktrees/T-1 push', "git -C 'a dir' push origin x", 'git -c user.name=x commit -m y', 'git --no-pager -C . push', '/usr/bin/git -C . push',
-    'if true; then git push; fi', '{ git push; }', '! git push', 'while true; do git push; done', 'env -i git push', 'timeout 30 git push', 'echo a\ngit push',
+    'if true; then git push; fi', '{ git push; }', '! git push', 'while true; do git push; done', 'env -i git push', 'timeout 30 git push', 'timeout -k 5 30 git push', "git -c user.name='Jane Doe' commit -m x", 'env -Sscripts/agent-git push origin x', 'echo a\ngit push',
   ]) assert.equal(call('reviewer', 'Bash', { command: c }).effect, 'deny', c);
   for (const c of ['git -C /repo/.worktrees/T-1 diff', 'if git diff --quiet; then echo same; fi', 'timeout 30 npm test', "rg 'git push' docs"]) assert.equal(call('reviewer', 'Bash', { command: c }).effect, 'allow', c);
+});
+
+test('an agent limited to listed commands cannot hide another one behind a wrapper', () => {
+  const policy = { rules: [{ action: 'shell', resource: '*', effect: 'deny' }, { action: 'shell', resource: 'git diff *', effect: 'allow' }] };
+  const effect = (command: string) => evaluate(policy, { tool_name: 'Bash', tool_input: { command }, cwd: '/repo' }, env, 'x:').effect;
+  assert.equal(effect('git diff main'), 'allow');
+  for (const c of ['env -Srm git diff', 'command time -osrc/a.ts git diff', 'GIT_EXTERNAL_DIFF=./run git diff', 'git -c diff.external=./run diff']) assert.equal(effect(c), 'deny', c);
 });
 
 test('edits are checked for every edit tool, and refused without a path', () => {
@@ -82,10 +83,10 @@ test('Claude Code sends the guard every tool that it decides on', () => {
 });
 
 test('worker: governance files are off limits; product code is not', () => {
-  for (const p of ['/repo/AGENTS.md', '/repo/.worktrees/T-0002/AGENTS.md', '/repo/docs/decisions/D-0001-x.md', '/repo/docs/adr/0001-x.md', '/repo/adr/0001-x.md', '/repo/docs/architecture/decisions/0001-x.md', '/repo/.engineering-team/config', '/repo/.claude/settings.json', '/repo/work/tasks/T-0002-x/verification.md']) {
+  for (const p of ['/repo/AGENTS.md', '/repo/.worktrees/T-0002/AGENTS.md', '/repo/docs/decisions/D-0001-x.md', '/repo/docs/adr/0001-x.md', '/repo/adr/0001-x.md', 'adr/0001-x.md', '/repo/docs/architecture/decisions/0001-x.md', '/repo/.engineering-team/config', '/repo/.claude/settings.json', '/repo/work/tasks/T-0002-x/verification.md']) {
     assert.equal(call('worker', 'Edit', { file_path: p }).effect, 'deny', p);
   }
-  assert.equal(call('worker', 'Write', { file_path: '/repo/.worktrees/T-0002/src/feature.ts' }).effect, 'allow');
+  for (const p of ['/repo/.worktrees/T-0002/src/feature.ts', '/repo/src/quadr/x.ts']) assert.equal(call('worker', 'Write', { file_path: p }).effect, 'allow', p);
   assert.equal(call('worker', 'Bash', { command: 'git push -u origin t-0002-x' }).effect, 'allow');
   assert.equal(call('worker', 'Bash', { command: 'git push --force origin t-0002-x' }).effect, 'deny');
   assert.equal(call('worker', 'Bash', { command: 'git push origin t-0002-x --force' }).effect, 'deny');
