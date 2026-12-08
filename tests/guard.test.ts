@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-// @ts-ignore: plain JavaScript module shipped with the plugin
 import { wildcard, evaluate, agentFor, decide } from '../plugins/engineering-team/hooks/guard.mjs';
 import { PLUGIN, tmp, cleanup } from './helpers.ts';
 

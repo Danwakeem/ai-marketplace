@@ -6,16 +6,9 @@
 //   node scripts/generate-agents.ts --check  fail if any generated file is missing, stale or
 //                                            extra, or if two plugins would install the same name
 //
-// Outputs (inside each plugins/<plugin>/):
-//   agents/, commands/, hooks/hooks.json, hooks/policies.json   Claude Code plugin components
-//   hooks/guard.sh, hooks/guard.mjs                              copies of the engineering-team guard
-//                                                                (plugins other than engineering-team)
-//   generated/opencode/{agents,commands}/                        OpenCode (installed by install-agents.ts)
-//   generated/codex/{agents/*.toml, *.config.toml}               Codex agents and profiles
-//   generated/COMPATIBILITY.md                                   what each harness enforces
-// Generated files carry no model ids: models are chosen per installation (install-agents.ts --config).
+// plan() lists the outputs. Generated files carry no model ids: models are chosen per installation (install-agents.ts --config).
 
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync, statSync, chmodSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HARNESSES, loadTeam, loadTeamConfig } from './lib/definitions.ts';
@@ -24,17 +17,13 @@ import { isMain } from './lib/cli.ts';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const PLUGIN_DIR = join(ROOT, 'plugins', 'engineering-team');
-// The hand-written guard lives with the engineering team; other plugins get generated copies.
 export const GUARD_SOURCE = join(PLUGIN_DIR, 'hooks');
 const GUARD_FILES = ['guard.sh', 'guard.mjs'];
 
-// Directories whose contents are entirely generated (stale files there are errors in --check).
 const WORK_TEMPLATES = 'skills/engineering-team-setup/templates/managed/work/templates';
-const OWNED_DIRS = ['agents', 'commands', 'generated', WORK_TEMPLATES];
-// Generated files that live next to hand-written ones.
-const OWNED_FILES = ['hooks/hooks.json', 'hooks/policies.json'];
+const FULLY_GENERATED_DIRS = ['agents', 'commands', 'generated', WORK_TEMPLATES];
+const GENERATED_BESIDE_HANDWRITTEN = ['hooks/hooks.json', 'hooks/policies.json'];
 
-// pluginDirs: every plugin with canonical definitions.
 export function pluginDirs(root = ROOT): string[] {
   const base = join(root, 'plugins');
   return readdirSync(base).sort().map((p) => join(base, p)).filter((p) => existsSync(join(p, 'definitions')));
@@ -83,7 +72,7 @@ export function plan(pluginDir = PLUGIN_DIR): Map<string, string> {
 }
 
 function owned(pluginDir: string): string[] {
-  return usesGuardCopy(pluginDir) ? [...OWNED_FILES, ...GUARD_FILES.map((g) => `hooks/${g}`)] : OWNED_FILES;
+  return usesGuardCopy(pluginDir) ? [...GENERATED_BESIDE_HANDWRITTEN, ...GUARD_FILES.map((g) => `hooks/${g}`)] : GENERATED_BESIDE_HANDWRITTEN;
 }
 
 function walk(dir: string): string[] {
@@ -95,7 +84,7 @@ function walk(dir: string): string[] {
 }
 
 export function existing(pluginDir = PLUGIN_DIR): string[] {
-  const files = OWNED_DIRS.flatMap((d) => walk(join(pluginDir, d))).map((p) => relative(pluginDir, p));
+  const files = FULLY_GENERATED_DIRS.flatMap((d) => walk(join(pluginDir, d))).map((p) => relative(pluginDir, p));
   return [...files, ...owned(pluginDir).filter((f) => existsSync(join(pluginDir, f)))].sort();
 }
 
@@ -120,8 +109,6 @@ export function write(pluginDir = PLUGIN_DIR): string[] {
     if (existsSync(p) && readFileSync(p, 'utf8') === content) continue;
     mkdirSync(dirname(p), { recursive: true });
     writeFileSync(p, content);
-    // Generated copies of the guard stay executable, like their source.
-    if (path.startsWith('hooks/guard.')) chmodSync(p, 0o755);
     changed.push(path);
   }
   return changed;
@@ -130,7 +117,7 @@ export function write(pluginDir = PLUGIN_DIR): string[] {
 // collisions: names two plugins would both install into the same harness location:
 // agents, commands, Codex profiles, skills, the Claude Code guard directory and the
 // installer manifest directory. Installing both plugins must never make one overwrite the other.
-export function collisions(dirs = pluginDirs()): string[] {
+export function collisions(root = ROOT): string[] {
   const seen = new Map<string, string>();
   const problems: string[] = [];
   const claim = (key: string, plugin: string) => {
@@ -138,13 +125,11 @@ export function collisions(dirs = pluginDirs()): string[] {
     if (prev && prev !== plugin) problems.push(`${key}: claimed by both ${prev} and ${plugin}`);
     else seen.set(key, plugin);
   };
-  // Plugins without definitions still ship skills: include every plugin directory.
-  const all = readdirSync(join(ROOT, 'plugins')).sort().map((p) => join(ROOT, 'plugins', p));
-  for (const dir of all) {
-    const skills = join(dir, 'skills');
-    if (existsSync(skills)) for (const s of readdirSync(skills)) claim(`skill ${s}`, relative(join(ROOT, 'plugins'), dir));
+  for (const plugin of readdirSync(join(root, 'plugins')).sort()) {
+    const skills = join(root, 'plugins', plugin, 'skills');
+    if (existsSync(skills)) for (const s of readdirSync(skills)) claim(`skill ${s}`, plugin);
   }
-  for (const dir of dirs) {
+  for (const dir of pluginDirs(root)) {
     const team = loadTeam(dir);
     const p = team.config.plugin;
     claim(`plugin directory ${p}`, p);
@@ -168,7 +153,7 @@ function main(args: string[]) {
   }
   try {
     const dirs = pluginDirs();
-    const clash = collisions(dirs);
+    const clash = collisions();
     for (const c of clash) console.error(`generate-agents: collision: ${c}`);
     if (clash.length) return 1;
     if (args.includes('--check')) {

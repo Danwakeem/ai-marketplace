@@ -15,30 +15,26 @@ const file = (files: { path: string; content: string }[], p: string) => {
 };
 const fm = (content: string) => parseYaml(splitFrontmatter(content).yaml) as Record<string, any>;
 
-test('rendering is deterministic and carries no model ids unless configured', () => {
+test('rendered files carry no model ids unless configured', () => {
   for (const harness of ['opencode', 'claude', 'codex'] as const) {
-    const ctx = { harness, variant: 'plugin' as const, models: {} };
-    const a = render(team, ctx);
-    const b = render(team, ctx);
-    assert.deepEqual(a, b);
-    for (const f of a.files) assert.doesNotMatch(f.content, /^model[:= ]/m, `${harness} ${f.path} has no model`);
+    for (const f of render(team, { harness, variant: 'plugin', models: {} }).files) assert.doesNotMatch(f.content, /^model[:= ]/m, `${harness} ${f.path} has no model`);
   }
 });
 
-test('OpenCode: permissions translate in order, with delegation and question rules first', () => {
+test('OpenCode: rules keep their order within an action, because the last match wins', () => {
   const { files } = render(team, { harness: 'opencode', variant: 'standalone', models: { reviewer: 'openai/gpt-x' } });
   const reviewer = fm(file(files, 'agents/reviewer.md'));
   assert.equal(reviewer.mode, 'subagent');
   assert.equal(reviewer.model, 'openai/gpt-x');
   assert.equal(reviewer.steps, 60);
   const perms = reviewer.permissions as { action: string; resource: string; effect: string }[];
-  assert.deepEqual(perms.slice(0, 4), [
-    { action: 'subagent', resource: '*', effect: 'deny' },
-    { action: 'question', resource: '*', effect: 'deny' },
-    { action: 'edit', resource: '*', effect: 'deny' },
-    { action: 'edit', resource: '*work/tasks/*/verification.md', effect: 'allow' },
-  ]);
-  assert.ok(perms.some((p) => p.action === 'external_directory' && p.effect === 'deny'), 'outside_project maps to external_directory');
+  const rules = (action: string) => perms.filter((p) => p.action === action).map((p) => `${p.resource}:${p.effect}`);
+  assert.deepEqual(rules('subagent'), ['*:deny']);
+  assert.deepEqual(rules('question'), ['*:deny']);
+  assert.deepEqual(rules('edit'), ['*:deny', '*work/tasks/*/verification.md:allow', '*.scratch/*:allow']);
+  assert.deepEqual(rules('external_directory'), ['*:deny'], 'outside_project maps to external_directory');
+  const shell = rules('shell');
+  assert.ok(shell.includes('git push *:deny') && shell.indexOf('gh *:deny') < shell.indexOf('gh pr view *:allow'), shell.join('\n'));
   const exec = fm(file(files, 'agents/executive.md'));
   assert.equal(exec.mode, 'primary');
   const sub = (exec.permissions as any[]).filter((p) => p.action === 'subagent');

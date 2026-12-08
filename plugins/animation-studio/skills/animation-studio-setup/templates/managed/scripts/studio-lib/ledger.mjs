@@ -76,7 +76,6 @@ export function summarize(root, entries = readLedger(root)) {
     if (e.type === 'reserve') {
       t.reserved = e.usd;
       t.open = true;
-      t.reserveSource = e.source;
     } else if (e.type === 'charge') {
       t.charged = e.usd;
       t.source = e.source;

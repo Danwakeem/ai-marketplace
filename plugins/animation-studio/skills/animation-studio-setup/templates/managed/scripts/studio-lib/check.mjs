@@ -9,8 +9,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  prod, rel, inside, readYamlFile, checkDoc, listShots, shotDir, listTakes, specHash, hashCached, listRequests,
-  ID, loadProduction, StudioError,
+  prod, rel, inside, readYamlFile, checkDoc, listShots, shotDir, listTakes, specHash, hashCached, ID,
 } from './project.mjs';
 import { loadRegistry } from './providers.mjs';
 import { checkLedger, readLedger, summarize } from './ledger.mjs';
@@ -297,10 +296,3 @@ export function check(root) {
   scan(prod(root));
   return { errors, warnings };
 }
-
-export function assertClean(root) {
-  const { errors } = check(root);
-  if (errors.length) throw new StudioError(`studio check found ${errors.length} error(s); run \`scripts/studio check\``);
-}
-
-export { loadProduction };

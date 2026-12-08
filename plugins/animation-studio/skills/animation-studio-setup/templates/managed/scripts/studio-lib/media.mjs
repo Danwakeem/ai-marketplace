@@ -4,7 +4,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { dirname, extname } from 'node:path';
 import { StudioError } from './project.mjs';
 
@@ -21,14 +21,13 @@ export function have(bin) {
 }
 
 // run: execute a tool with an argument vector (never through a shell).
-export function run(bin, args, { quiet = true } = {}) {
+export function run(bin, args) {
   const r = spawnSync(bin, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (r.error) throw new StudioError(`${bin}: ${r.error.code === 'ENOENT' ? 'not found on PATH' : r.error.message}`);
   if (r.status !== 0) {
     const tail = (r.stderr || '').trim().split('\n').slice(-6).join('\n');
     throw new StudioError(`${bin} failed (exit ${r.status}):\n${tail}`);
   }
-  if (!quiet && r.stderr) process.stderr.write(r.stderr);
   return r.stdout;
 }
 
@@ -203,13 +202,4 @@ export function stillClip(image, dest, { seconds, width, height, fps }) {
     '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},format=yuv420p`,
     '-c:v', 'libx264', '-preset', 'veryfast', '-bitexact', '-map_metadata', '-1', dest,
   ]);
-}
-
-export function ensureDir(p) {
-  if (!existsSync(p)) mkdirSync(p, { recursive: true });
-}
-
-export function writeFile(p, data) {
-  mkdirSync(dirname(p), { recursive: true });
-  writeFileSync(p, data);
 }

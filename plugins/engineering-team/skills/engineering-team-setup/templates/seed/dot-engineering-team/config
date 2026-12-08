@@ -26,7 +26,6 @@ review_command=
 
 # Records and working directories
 decisions_dir=@@DECISIONS_DIR@@
-worktree_dir=.worktrees
 scratch_dir=.scratch
 
 # The project's own build, lint and test commands, run as step 6 of scripts/ci-local.

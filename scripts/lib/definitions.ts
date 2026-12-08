@@ -263,8 +263,6 @@ export function parseCommand(path: string, label = path): CommandDef {
   return def;
 }
 
-// Per-plugin settings from definitions/team.yaml. Every field is optional; the defaults
-// are the engineering team's, so a plugin without team.yaml behaves exactly as before.
 export interface TeamConfig {
   plugin: string; // plugin name: Claude Code namespace, guard directory, installer manifest directory
   title: string; // human title used in generated reports
@@ -280,7 +278,6 @@ export interface Team {
 
 export const DEFAULT_TEAM_CONFIG: TeamConfig = { plugin: 'engineering-team', title: 'Engineering team', codex_prefix: 'team-' };
 
-// loadTeamConfig: definitions/team.yaml, validated. Cheap: no agent parsing.
 export function loadTeamConfig(pluginDir: string): TeamConfig {
   const file = join(pluginDir, 'definitions', 'team.yaml');
   const fallbackName = basename(pluginDir);
