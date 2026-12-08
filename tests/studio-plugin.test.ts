@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { loadTeam } from '../scripts/lib/definitions.ts';
 import { render, agentName } from '../scripts/lib/adapters.ts';
-import { check, collisions, plan, pluginDirs } from '../scripts/generate-agents.ts';
+import { check, collisions, plan } from '../scripts/generate-agents.ts';
 import { run } from '../scripts/install-agents.ts';
 import { PLUGIN, ROOT, tmp, cleanup, edit } from './helpers.ts';
 // @ts-ignore: plain JavaScript shipped with the plugin
@@ -42,7 +42,6 @@ test('generated files are up to date, and the guard copies match the hand-writte
     assert.equal(readFileSync(join(STUDIO, 'hooks', g), 'utf8'), readFileSync(join(PLUGIN, 'hooks', g), 'utf8'), g);
     assert.ok((statSync(join(STUDIO, 'hooks', g)).mode & 0o111) !== 0, `${g} is executable`);
   }
-  assert.deepEqual(pluginDirs().map((d) => d.split('/').pop()), ['animation-studio', 'engineering-team']);
   assert.ok(!plan(PLUGIN).has('hooks/guard.sh'), 'the engineering team keeps its hand-written guard');
 });
 

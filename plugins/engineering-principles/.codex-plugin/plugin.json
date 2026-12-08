@@ -1,0 +1,29 @@
+{
+  "name": "engineering-principles",
+  "version": "0.1.0",
+  "description": "Engineering principles as on-demand skills (design first, subtract first, root causes, proof, blast radius, no comments, unslop) plus Comment Sicko, a read-only comment reviewer. Adapted from Cursor's pstack.",
+  "author": {
+    "name": "Danwakeem",
+    "url": "https://github.com/Danwakeem"
+  },
+  "homepage": "https://github.com/Danwakeem/ai-marketplace",
+  "repository": "https://github.com/Danwakeem/ai-marketplace",
+  "keywords": ["engineering", "principles", "code-review", "comments", "testing", "refactoring", "agents"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Engineering Principles",
+    "shortDescription": "On-demand engineering principles and a comment reviewer",
+    "longDescription": "Nine self-contained skills that load when a situation calls for them: settle the design before the logic, subtract before adding, fix root causes, prove changes by running them, find the blast radius, sequence work into checked units, encode lessons as checks, treat comments as evidence about the code, and cut AI slop from prose. Codex plugins cannot ship agents: install the Comment Sicko agent and profile with scripts/install-agents.ts --plugin engineering-principles from the marketplace repository.",
+    "developerName": "Danwakeem",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/Danwakeem/ai-marketplace",
+    "defaultPrompt": [
+      "Run no-comments on this branch",
+      "What is the blast radius of this change?"
+    ]
+  }
+}

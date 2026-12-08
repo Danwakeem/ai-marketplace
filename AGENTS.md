@@ -1,6 +1,6 @@
 # ai-marketplace
 
-Agent skills and plugins shared across computers. One repo, installable through `npx skills`, the Claude Code plugin marketplace and the Codex plugin marketplace; the teams' agents (engineering-team, animation-studio) also install through `scripts/install-agents.ts --plugin <name>`. See `README.md` for install commands.
+Agent skills and plugins shared across computers. One repo, installable through `npx skills`, the Claude Code plugin marketplace and the Codex plugin marketplace; the agents (engineering-team, engineering-principles, animation-studio) also install through `scripts/install-agents.ts --plugin <name>`. See `README.md` for install commands.
 
 ## Layout
 
@@ -16,6 +16,7 @@ plugins/engineering-team/
   definitions/                       # canonical agent and command definitions: the source of truth
   agents/ commands/ hooks/*.json generated/   # GENERATED from definitions/: never edit by hand
   hooks/guard.sh, hooks/guard.mjs    # hand-written Claude Code guard (the single source)
+plugins/engineering-principles/        # same definitions format; skills adapted from pstack (MIT)
 plugins/animation-studio/
   definitions/ (+ team.yaml)         # same format; team.yaml sets the plugin name and Codex prefix
   agents/ commands/ hooks/ generated/   # GENERATED, including copies of the guard

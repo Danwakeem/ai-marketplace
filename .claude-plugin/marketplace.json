@@ -38,6 +38,20 @@
       "keywords": ["agents", "subagents", "engineering", "code-review", "workflow", "handoff"]
     },
     {
+      "name": "engineering-principles",
+      "source": "./plugins/engineering-principles",
+      "description": "Engineering principles as on-demand skills (design first, subtract first, root causes, proof, blast radius, no comments, unslop) plus Comment Sicko, a read-only comment reviewer. Adapted from Cursor's pstack.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Danwakeem",
+        "url": "https://github.com/Danwakeem"
+      },
+      "homepage": "https://github.com/Danwakeem/ai-marketplace",
+      "repository": "https://github.com/Danwakeem/ai-marketplace",
+      "category": "development",
+      "keywords": ["engineering", "principles", "code-review", "comments", "testing", "refactoring", "agents"]
+    },
+    {
       "name": "animation-studio",
       "source": "./plugins/animation-studio",
       "description": "A portable AI animation studio (director, storyboard artist, art director, cinematographer, animator, continuity supervisor, editor) with shot contracts, budget-enforced generation, owner approvals and file-based production state.",
