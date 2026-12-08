@@ -4,8 +4,8 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { run } from '../scripts/install-agents.ts';
 import { ROOT, PLUGIN, tmp, cleanup, copyPlugin, edit } from './helpers.ts';
 
@@ -61,13 +61,77 @@ test('update repeats each harness exactly as it was installed', () => {
     ['install --harness opencode --agents worker --components agents', 'install --harness claude --components agents,guard'],
     ['install --harness codex --components agents', 'install --harness opencode --components commands'],
     ['install --harness claude --agents worker', 'install --harness claude --agents reviewer', 'install --harness codex --components skills'],
+    ['install --harness claude --agents reviewer --components agents,guard', 'install --harness claude --components commands'],
+    ['install --harness codex --components agents', 'install --harness codex --agents reviewer --components profiles'],
+    ['install --harness opencode', 'uninstall --agents worker'],
+    ['install --harness opencode,codex', 'uninstall --components skills'],
   ]) {
     const h = home();
     for (const s of sequence) ok(h, s);
     const before = installed(h);
+    assert.ok(before.length, sequence.join(', '));
     assert.match(ok(h, 'update').out.at(-1)!, /^0 change\(s\)/, sequence.join(', '));
     assert.deepEqual(installed(h), before, sequence.join(', '));
   }
+});
+
+test('a second install adds to the first', () => {
+  const h = home();
+  ok(h, 'install --harness opencode --agents worker --components agents');
+  ok(h, 'install --harness opencode --agents reviewer --components agents');
+  assert.deepEqual(opencodeAgents(h), ['reviewer.md', 'worker.md']);
+});
+
+test('update adds the first command of a fully installed plugin', () => {
+  const h = home();
+  const plugin = copyPlugin();
+  const commands = join(plugin, 'definitions/commands');
+  cpSync(commands, join(h, 'later'), { recursive: true });
+  rmSync(commands, { recursive: true });
+  ok(h, 'install --harness opencode', plugin);
+  cpSync(join(h, 'later'), commands, { recursive: true });
+  ok(h, 'update', plugin);
+  assert.deepEqual(files(join(h, '.config/opencode/commands')), ['team-resume.md']);
+});
+
+test('an adopted file is managed from then on', () => {
+  const h = home();
+  ok(h, 'install --harness opencode');
+  rmSync(join(h, '.config/engineering-team'), { recursive: true });
+  ok(h, 'install --harness opencode');
+  ok(h, 'uninstall');
+  assert.deepEqual(installed(h), []);
+});
+
+test('harness directories from the environment are used, also when they are relative', () => {
+  const h = home();
+  const env = { HOME: h, PATH: '/usr/bin:/bin', CLAUDE_CONFIG_DIR: relative(process.cwd(), join(h, 'cc')), CODEX_HOME: join(h, 'cx') };
+  const go = (...args: string[]) => run(args, env, h);
+  assert.equal(go('install', '--harness', 'claude,codex').code, 0);
+  assert.ok(existsSync(join(h, 'cc/agents/worker.md')) && existsSync(join(h, 'cx/agents/team-worker.toml')));
+  assert.ok(go('list').out.every((l) => l.startsWith('ok ')));
+  assert.equal(go('uninstall').code, 0);
+  assert.deepEqual(installed(h), []);
+});
+
+test('linked agent directories never give Claude Code an agent without its guard', () => {
+  const h = home();
+  mkdirSync(join(h, '.config/opencode/agents'), { recursive: true });
+  mkdirSync(join(h, '.claude'));
+  symlinkSync(join(h, '.config/opencode/agents'), join(h, '.claude/agents'));
+  const r = inst(h, 'install --harness claude,opencode');
+  assert.equal(r.code, 1);
+  assert.match(r.out.join('\n'), /two different files/);
+  assert.deepEqual(installed(h), []);
+});
+
+test('uninstall works while a definition is broken', () => {
+  const h = home();
+  const plugin = copyPlugin();
+  ok(h, 'install --harness opencode', plugin);
+  writeFileSync(join(plugin, 'definitions/worker.md'), 'broken');
+  ok(h, 'uninstall', plugin);
+  assert.deepEqual(installed(h), []);
 });
 
 test('update refuses a selection instead of deleting everything outside it', () => {
@@ -119,6 +183,22 @@ test('models from --config survive update and reinstall, until another --config 
   config('mine.json', 'other/model-b');
   ok(h, `update --config ${join(h, 'mine.json')}`);
   assert.equal(model(), 'other/model-b');
+  config('.config/engineering-team/config.json', 'other/default');
+  ok(h, 'update');
+  assert.equal(model(), 'other/model-b', 'an explicit choice beats the default file');
+  ok(h, 'uninstall');
+  ok(h, 'install --harness opencode');
+  assert.equal(model(), 'other/default', 'a full uninstall forgets the choice');
+});
+
+test('a partial install with --config keeps the models of the other agents', () => {
+  const h = home();
+  for (const agent of ['worker', 'reviewer']) {
+    writeFileSync(join(h, 'm.json'), JSON.stringify({ models: { opencode: { [agent]: `other/${agent}` } } }));
+    ok(h, `install --harness opencode --agents ${agent} --config ${join(h, 'm.json')}`);
+  }
+  ok(h, 'update');
+  for (const agent of ['worker', 'reviewer']) assert.ok(readFileSync(join(h, `.config/opencode/agents/${agent}.md`), 'utf8').includes(`model: other/${agent}`), agent);
 });
 
 test('the default models file is read again on every update', () => {
@@ -210,7 +290,7 @@ test('a project manifest cannot reach outside the project', () => {
 });
 
 test('an unreadable manifest is reported, and nothing is written', () => {
-  for (const text of ['', '{"version":1,"entr', '{"version":2,"entries":[]}', '{"version":1,"entries":[{"path":5}]}']) {
+  for (const text of ['', '{"version":1,"entr', '{"version":2,"entries":[]}', '{"version":1,"entries":[{"path":5}]}', '{"version":1,"entries":[],"choices":{"opencode":{"models":{"worker":"x\\npermissions: []"}}}}']) {
     const h = home();
     mkdirSync(join(h, '.config/engineering-team'), { recursive: true });
     writeFileSync(join(h, '.config/engineering-team/installed.json'), text);
