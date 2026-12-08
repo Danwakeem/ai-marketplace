@@ -1,22 +1,14 @@
 #!/usr/bin/env bash
-# Every check this repository's CI runs, identically on a laptop:
-#   1. generated agent files are up to date with plugins/*/definitions
-#   2. Node tests (definitions, adapters, guard, generator, installer, manifests, leak scan,
-#      and the animation studio's tooling end to end with its mock provider)
-#   3. shell test suites (project tooling templates, scaffold, end-to-end lifecycle,
-#      github-agent-identity)
-#   4. shellcheck of every shell script
-# Needs node 22.18+ (TypeScript type stripping), git, bash and shellcheck; ffmpeg and ffprobe
-# for the studio's video tests (skipped without them). No network. The paid live smoke test
-# (tests/studio-live-smoke.ts) is opt-in and never runs here.
-# Functions run indirectly (step "$@") look unused to shellcheck.
-# shellcheck disable=SC2317,SC2329
+# Every check this repository's CI runs, identically on a laptop. Needs node 22.18+ (TypeScript
+# type stripping), git, bash, jq, openssl and shellcheck; ffmpeg and ffprobe for the studio's video
+# tests (skipped without them). No network. The paid live smoke test (tests/studio-live-smoke.ts)
+# is opt-in and never runs here.
 set -u
 
 cd "$(dirname "$0")/.." || exit 2
 failed=0
 summary=''
-step() { # step NAME COMMAND...
+step() { # NAME COMMAND...
   local name=$1
   shift
   echo
@@ -29,38 +21,41 @@ step() { # step NAME COMMAND...
   fi
 }
 
+# Shipped shell tooling must run on the bash 3.2 that macOS provides, so use it where it exists.
+# The scripts under test start with '#!/usr/bin/env bash', so it has to come first on PATH too.
+# shellcheck disable=SC2317,SC2329 # called through step
 suites() {
-  local s status=0
+  local s status=0 shim
+  shim=$(mktemp -d) || return 1
+  case $(/bin/bash -c 'echo "$BASH_VERSION"' 2>/dev/null) in 3.2.*) ln -s /bin/bash "$shim/bash" ;; esac
   for s in plugins/engineering-team/skills/engineering-team-setup/templates/managed/scripts/*.test.sh \
     plugins/engineering-team/skills/engineering-team-setup/scripts/*.test.sh \
     plugins/github-agent-identity/skills/github-agent-identity/templates/*.test.sh \
     tests/*.test.sh; do
     echo "-- $s"
-    bash "$s" | tail -n 1
+    PATH="$shim:$PATH" bash "$s" | tail -n 1
     [ "${PIPESTATUS[0]}" -eq 0 ] || status=1
   done
+  rm -rf "$shim"
   return "$status"
 }
 
-shell_files() {
-  local f
-  git ls-files -co --exclude-standard | while IFS= read -r f; do
-    [ -f "$f" ] || continue
-    case $f in
-      *.sh) echo "$f" ;;
-      *.md | *.json | *.ts | *.mjs | *.js | *.toml | *.yml | *.jsonc | *.txt) ;;
-      *) head -n 1 "$f" | grep -Eq '^#!.*[/ ](ba)?sh([[:space:]]|$)' && echo "$f" ;;
-    esac
-  done
-}
-
+# shellcheck disable=SC2317,SC2329 # called through step
 lint_shell() {
+  local f files=()
   command -v shellcheck >/dev/null 2>&1 || {
     echo "shellcheck not found (brew install shellcheck, or apt-get install shellcheck)"
     return 1
   }
-  # shellcheck disable=SC2046 # one path per word; repository paths have no spaces
-  shellcheck $(shell_files)
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    case $f in
+      *.sh) files+=("$f") ;;
+      *.md | *.json | *.ts | *.mjs | *.js | *.toml | *.yml | *.jsonc | *.txt) ;;
+      *) head -n 1 "$f" | grep -Eq '^#!.*[/ ](ba)?sh([[:space:]]|$)' && files+=("$f") ;;
+    esac
+  done < <(git ls-files -co --exclude-standard)
+  shellcheck "${files[@]}"
 }
 
 step "1 generated files" node scripts/generate-agents.ts --check

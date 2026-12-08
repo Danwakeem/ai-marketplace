@@ -9,8 +9,12 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest] # macOS for the bash 3.2 that shipped scripts must run on
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -23,7 +27,12 @@ jobs:
 
       # The animation studio's tests render mock video; without ffmpeg they are skipped.
       - name: Install ffmpeg
+        if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Install shellcheck and ffmpeg
+        if: runner.os == 'macOS'
+        run: brew install --quiet shellcheck ffmpeg
 
       # All checks live in the script, so CI and local runs cannot drift.
       - name: Checks
