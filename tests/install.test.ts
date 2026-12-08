@@ -121,8 +121,6 @@ test('update follows definition changes and retires files no longer generated', 
   const plugin = copyPlugin();
   assert.equal(inst(h, ['install', '--harness', 'opencode', '--components', 'agents'], h, plugin).code, 0);
   const arch = join(plugin, 'definitions', 'architect.md');
-  writeFileSync(arch, readFileSync(arch, 'utf8').replace('max_steps: 120', 'max_steps: 80'));
-  rmSync(join(plugin, 'definitions', 'commands'), { recursive: true });
   // Remove the architect from the team: the executive may no longer delegate to it.
   rmSync(arch);
   const exec = join(plugin, 'definitions', 'executive.md');
@@ -154,7 +152,7 @@ test('uninstall removes managed files only, keeps edited and unrelated ones', ()
   assert.ok(existsSync(join(h, '.config/opencode/agents')), 'shared harness directories stay');
   assert.ok(!existsSync(join(h, '.claude/agents/reviewer.md')), s.out.join('\n'));
   const list = inst(h, ['list']);
-  assert.deepEqual(list.out.filter((l) => !l.includes('worker.md')), [], 'only the conflicted entry remains managed');
+  assert.deepEqual(list.out.filter((l) => !/worker\.md|engineering-team\/(guard|policies)/.test(l)), [], 'only the edited agent and its guard remain managed');
   // A second uninstall with --force deletes it.
   inst(h, ['uninstall', '--force']);
   assert.ok(!existsSync(edited));

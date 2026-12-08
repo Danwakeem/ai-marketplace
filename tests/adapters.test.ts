@@ -2,7 +2,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { loadTeam } from '../scripts/lib/definitions.ts';
-import { render, capabilities, EnforcementError, agentName, guardPolicy } from '../scripts/lib/adapters.ts';
+import { render, capabilities, EnforcementError, agentName } from '../scripts/lib/adapters.ts';
 import { parseYaml, splitFrontmatter } from '../scripts/lib/yaml.ts';
 import { PLUGIN, copyPlugin, edit, cleanup } from './helpers.ts';
 
@@ -133,7 +133,8 @@ test('every rule is stated in the instructions, whatever the harness enforces', 
   }
 });
 
-test('guard policy keys are the local agent names', () => {
-  assert.deepEqual(Object.keys(guardPolicy(team)).sort(), ['agents', 'plugin_prefix', 'version']);
-  assert.deepEqual(Object.keys(guardPolicy(team, ['worker']).agents), ['worker']);
+test('the guard policy covers every agent of the team, whichever are selected', () => {
+  const { files } = render(team, { harness: 'claude', variant: 'standalone', models: {}, guardDir: '/g', only: ['worker'] });
+  const policy = JSON.parse(file(files, 'engineering-team/policies.json'));
+  assert.deepEqual(Object.keys(policy.agents).sort(), ['architect', 'executive', 'reviewer', 'worker']);
 });

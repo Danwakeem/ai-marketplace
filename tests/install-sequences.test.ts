@@ -1,0 +1,238 @@
+// Installer behavior across several commands, checked through the files a harness would load
+// and the guard that Claude Code would run.
+
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { run } from '../scripts/install-agents.ts';
+import { ROOT, PLUGIN, tmp, cleanup, copyPlugin, edit } from './helpers.ts';
+
+after(cleanup);
+
+const home = () => tmp('et-seq-');
+const inst = (h: string, args: string, pluginDir = PLUGIN) => run(args.split(' '), { HOME: h, PATH: '/usr/bin:/bin' }, h, pluginDir);
+function ok(h: string, args: string, pluginDir = PLUGIN) {
+  const r = inst(h, args, pluginDir);
+  assert.equal(r.code, 0, `${args}\n${r.out.join('\n')}`);
+  return r;
+}
+const files = (dir: string) => (existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(dir.length + 1)).sort() : []);
+const installed = (h: string) => files(h).filter((f) => !f.endsWith('installed.json'));
+const opencodeAgents = (h: string) => files(join(h, '.config/opencode/agents'));
+
+function guardDecision(claudeDir: string, agent: string, command: string): string {
+  const dir = join(claudeDir, 'engineering-team');
+  const r = spawnSync('bash', [join(dir, 'guard.sh'), '--policy', join(dir, 'policies.json'), '--agent', agent], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: '/repo' }), encoding: 'utf8', env: { PATH: process.env.PATH, CLAUDE_PROJECT_DIR: '/repo' },
+  });
+  if (r.status !== 0) return `blocked (${r.status})`;
+  return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.permissionDecision : 'no objection';
+}
+
+test('the installed guard enforces its rules when ~/.claude is a symlink', () => {
+  const h = home();
+  mkdirSync(join(h, 'dotfiles'));
+  symlinkSync(join(h, 'dotfiles'), join(h, '.claude'));
+  ok(h, 'install --harness claude');
+  assert.equal(guardDecision(join(h, '.claude'), 'reviewer', 'git push origin main'), 'deny');
+  assert.equal(guardDecision(join(h, '.claude'), 'reviewer', 'git status'), 'no objection');
+});
+
+test('the command-line tools work from a path with a space and through a symlink', () => {
+  const real = join(tmp('et-cli-'), 'my repo');
+  for (const d of ['scripts', 'plugins']) cpSync(join(ROOT, d), join(real, d), { recursive: true });
+  const link = join(tmp('et-cli-'), 'link');
+  symlinkSync(real, link);
+  edit(join(real, 'plugins/engineering-team/agents/worker.md'), (s) => s + 'stale\n');
+  for (const root of [real, link]) {
+    const cli = (script: string, ...args: string[]) => spawnSync('node', [join(root, 'scripts', script), ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home() } });
+    assert.equal(cli('generate-agents.ts', '--check').status, 1, `${root}: --check reports the stale file`);
+    const r = cli('install-agents.ts', 'install', '--harness', 'opencode');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /create .*executive\.md/, root);
+  }
+});
+
+test('update repeats each harness exactly as it was installed', () => {
+  for (const sequence of [
+    ['install --harness opencode --components agents', 'install --harness claude'],
+    ['install --harness opencode --agents worker --components agents', 'install --harness claude --components agents,guard'],
+    ['install --harness codex --components agents', 'install --harness opencode --components commands'],
+    ['install --harness claude --agents worker', 'install --harness claude --agents reviewer', 'install --harness codex --components skills'],
+  ]) {
+    const h = home();
+    for (const s of sequence) ok(h, s);
+    const before = installed(h);
+    assert.match(ok(h, 'update').out.at(-1)!, /^0 change\(s\)/, sequence.join(', '));
+    assert.deepEqual(installed(h), before, sequence.join(', '));
+  }
+});
+
+test('update refuses a selection instead of deleting everything outside it', () => {
+  const h = home();
+  ok(h, 'install --harness opencode');
+  const before = installed(h);
+  for (const filter of ['--agents worker', '--components skills']) assert.equal(inst(h, `update ${filter}`).code, 2, filter);
+  assert.deepEqual(installed(h), before);
+});
+
+test('update --harness leaves the other harnesses alone', () => {
+  const h = home();
+  const plugin = copyPlugin();
+  ok(h, 'install --harness opencode,claude', plugin);
+  edit(join(plugin, 'definitions/worker.md'), (s) => s.replace('You are an implementation worker.', 'You are the new worker.'));
+  const claudeWorker = readFileSync(join(h, '.claude/agents/worker.md'), 'utf8');
+  ok(h, 'update --harness opencode', plugin);
+  assert.match(readFileSync(join(h, '.config/opencode/agents/worker.md'), 'utf8'), /You are the new worker/);
+  assert.equal(readFileSync(join(h, '.claude/agents/worker.md'), 'utf8'), claudeWorker);
+});
+
+test('update adds an agent that joined the team after a full install, and not after a partial one', () => {
+  for (const [args, expected] of [
+    ['install --harness opencode', ['architect.md', 'executive.md', 'reviewer.md', 'tester.md', 'worker.md']],
+    ['install --harness opencode --agents worker', ['worker.md']],
+  ] as const) {
+    const h = home();
+    const plugin = copyPlugin();
+    ok(h, args, plugin);
+    writeFileSync(join(plugin, 'definitions/tester.md'), readFileSync(join(plugin, 'definitions/worker.md'), 'utf8').replace('id: worker', 'id: tester'));
+    ok(h, 'update', plugin);
+    assert.deepEqual(opencodeAgents(h), expected, args);
+  }
+});
+
+test('models from --config survive update and reinstall, until another --config replaces them', () => {
+  const h = home();
+  const model = () => /^model: (.*)$/m.exec(readFileSync(join(h, '.config/opencode/agents/reviewer.md'), 'utf8'))?.[1];
+  const config = (file: string, reviewer: string) => {
+    mkdirSync(join(h, file, '..'), { recursive: true });
+    writeFileSync(join(h, file), JSON.stringify({ models: { opencode: { reviewer } } }));
+  };
+  config('mine.json', 'other/model-a');
+  ok(h, `install --harness opencode --config ${join(h, 'mine.json')}`);
+  ok(h, 'update');
+  assert.equal(model(), 'other/model-a');
+  ok(h, 'install --harness opencode');
+  assert.equal(model(), 'other/model-a');
+  config('mine.json', 'other/model-b');
+  ok(h, `update --config ${join(h, 'mine.json')}`);
+  assert.equal(model(), 'other/model-b');
+});
+
+test('the default models file is read again on every update', () => {
+  const h = home();
+  const file = join(h, '.config/engineering-team/config.json');
+  mkdirSync(join(file, '..'), { recursive: true });
+  for (const reviewer of ['other/model-a', 'other/model-b']) {
+    writeFileSync(file, JSON.stringify({ models: { opencode: { reviewer } } }));
+    ok(h, reviewer.endsWith('a') ? 'install --harness opencode' : 'update');
+    assert.ok(readFileSync(join(h, '.config/opencode/agents/reviewer.md'), 'utf8').includes(`model: ${reviewer}`), reviewer);
+  }
+});
+
+test('Claude agents installed in separate runs all keep a working guard', () => {
+  const h = home();
+  ok(h, 'install --harness claude --agents worker');
+  ok(h, 'install --harness claude --agents reviewer');
+  const claude = join(h, '.claude');
+  assert.equal(guardDecision(claude, 'worker', 'git push origin t-1'), 'no objection');
+  assert.equal(guardDecision(claude, 'worker', 'git push --force origin t-1'), 'deny');
+  assert.equal(guardDecision(claude, 'reviewer', 'git push origin t-1'), 'deny');
+});
+
+test('Claude agents are never left with a missing or foreign guard', () => {
+  const foreign = home();
+  mkdirSync(join(foreign, '.claude/engineering-team'), { recursive: true });
+  writeFileSync(join(foreign, '.claude/engineering-team/guard.sh'), 'exit 0\n');
+  assert.equal(inst(foreign, 'install --harness claude --skip-conflicts').code, 1);
+  assert.ok(!existsSync(join(foreign, '.claude/agents/worker.md')), 'no agent without our guard');
+
+  const h = home();
+  ok(h, 'install --harness claude');
+  for (const flags of ['', ' --force', ' --skip-conflicts']) {
+    assert.equal(inst(h, `uninstall --components guard${flags}`).code, 1, flags);
+    assert.equal(guardDecision(join(h, '.claude'), 'reviewer', 'git push'), 'deny', flags);
+  }
+  edit(join(h, '.claude/agents/reviewer.md'), (s) => s + '\nmy tweak\n');
+  assert.equal(inst(h, 'uninstall --skip-conflicts').code, 1);
+  assert.deepEqual(files(join(h, '.claude/agents')), ['reviewer.md'], 'the edited agent stays');
+  assert.equal(guardDecision(join(h, '.claude'), 'reviewer', 'git push'), 'deny', 'and so does its guard');
+  ok(h, 'uninstall --force');
+  assert.deepEqual(installed(h), []);
+});
+
+test('uninstall removes what the filters select and nothing else', () => {
+  const removedBy = (filter: string) => {
+    const h = home();
+    ok(h, 'install --harness opencode,codex --components agents,commands,profiles');
+    const before = installed(h);
+    ok(h, `uninstall --dry-run ${filter}`);
+    assert.deepEqual(installed(h), before, `--dry-run ${filter}`);
+    ok(h, `uninstall ${filter}`);
+    return before.filter((f) => !installed(h).includes(f));
+  };
+  assert.deepEqual(removedBy('--agents worker'), ['.codex/agents/team-worker.toml', '.codex/team-worker.config.toml', '.config/opencode/agents/worker.md']);
+  assert.deepEqual(removedBy('--harness opencode --agents executive'), ['.config/opencode/agents/executive.md', '.config/opencode/commands/team-resume.md']);
+  assert.deepEqual(removedBy('--components commands'), ['.config/opencode/commands/team-resume.md']);
+  assert.deepEqual(removedBy('--harness codex --components agents'), ['.codex/agents/team-architect.toml', '.codex/agents/team-reviewer.toml', '.codex/agents/team-worker.toml']);
+  const h = home();
+  ok(h, 'install --harness opencode');
+  assert.equal(inst(h, 'uninstall --agents wroker').code, 2, 'a misspelled agent is an error');
+});
+
+test('a file that two harnesses share through a symlink stays until both are uninstalled', () => {
+  const h = home();
+  mkdirSync(join(h, '.agents/skills'), { recursive: true });
+  mkdirSync(join(h, '.claude'));
+  symlinkSync(join(h, '.agents/skills'), join(h, '.claude/skills'));
+  ok(h, 'install --harness claude,codex');
+  const skills = files(join(h, '.agents/skills'));
+  ok(h, 'uninstall --harness claude');
+  assert.deepEqual(files(join(h, '.agents/skills')), skills, 'Codex still uses them');
+  ok(h, 'uninstall --harness codex');
+  assert.deepEqual(files(join(h, '.agents/skills')), []);
+});
+
+test('a project manifest cannot reach outside the project', () => {
+  const h = home();
+  const project = join(h, 'project');
+  const precious = join(h, 'precious.txt');
+  writeFileSync(precious, 'keep\n');
+  mkdirSync(join(project, '.engineering-team'), { recursive: true });
+  symlinkSync(h, join(project, 'out'));
+  for (const path of ['../precious.txt', precious, 'out/precious.txt']) {
+    writeFileSync(join(project, '.engineering-team/installed.json'), JSON.stringify({ version: 1, entries: [{ harness: 'opencode', component: 'agents', id: 'x', path, sha256: '0' }] }));
+    for (const command of ['uninstall', 'update']) assert.equal(inst(h, `${command} --scope project --project ${project} --force`).code, 1, `${command} ${path}`);
+    assert.equal(readFileSync(precious, 'utf8'), 'keep\n', path);
+  }
+});
+
+test('an unreadable manifest is reported, and nothing is written', () => {
+  for (const text of ['', '{"version":1,"entr', '{"version":2,"entries":[]}', '{"version":1,"entries":[{"path":5}]}']) {
+    const h = home();
+    mkdirSync(join(h, '.config/engineering-team'), { recursive: true });
+    writeFileSync(join(h, '.config/engineering-team/installed.json'), text);
+    for (const command of ['install --harness opencode', 'list', 'uninstall']) {
+      const r = inst(h, command);
+      assert.equal(r.code, 1, `${command}: ${text}`);
+      assert.match(r.out.join('\n'), /installed\.json/);
+    }
+    assert.deepEqual(installed(h), []);
+  }
+});
+
+test('a manifest written by an older installer still updates and uninstalls', () => {
+  const h = home();
+  ok(h, 'install --harness opencode,claude');
+  edit(join(h, '.config/engineering-team/installed.json'), (s) => {
+    const { version, entries } = JSON.parse(s);
+    return JSON.stringify({ version, entries });
+  });
+  const before = installed(h);
+  assert.match(ok(h, 'update').out.at(-1)!, /^0 change\(s\)/);
+  assert.deepEqual(installed(h), before);
+  ok(h, 'uninstall');
+  assert.deepEqual(installed(h), []);
+});

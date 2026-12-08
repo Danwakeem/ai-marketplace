@@ -20,6 +20,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HARNESSES, loadTeam, loadTeamConfig } from './lib/definitions.ts';
 import { compatibilityMarkdown, render, type OutputFile } from './lib/adapters.ts';
+import { isMain } from './lib/cli.ts';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const PLUGIN_DIR = join(ROOT, 'plugins', 'engineering-team');
@@ -196,4 +197,4 @@ function main(args: string[]) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url)) process.exit(main(process.argv.slice(2)));

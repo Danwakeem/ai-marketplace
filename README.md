@@ -126,9 +126,9 @@ More options:
 
 - `--scope project` installs into the current repository (`.opencode/`, `.claude/`, `.codex/`, `.agents/skills/`) so a team shares it through git. Codex profiles are global only.
 - `--agents worker,reviewer` and `--components agents,skills` select parts.
-- `update` re-renders exactly what was installed.
+- `update` repeats what was installed in each harness, with the models you chose, from the current definitions.
 - `list` shows each file and whether you changed it.
-- `uninstall` removes only unchanged managed files.
+- `uninstall` removes only unchanged managed files, and keeps the Claude Code guard while any of its agents stays.
 - On conflicts nothing is written. Use `--force` to replace managed files you changed (never unmanaged ones), or `--skip-conflicts` to apply the rest.
 
 Use either the Claude Code plugin or the standalone Claude install, not both: you would get two sets of agents (`engineering-team:worker` and `worker`).
@@ -167,7 +167,7 @@ To update the project tooling later, run `bash <skill>/scripts/scaffold --status
 
 ### Models and permissions
 
-Model choices are per installation or per project, never in the definitions. A config for the installer (`--config FILE`, or `~/.config/engineering-team/config.json` by default):
+Model choices are per installation or per project, never in the definitions. A config for the installer (`--config FILE`, which it remembers until the next `--config`, or `~/.config/engineering-team/config.json`, which it reads each time):
 
 ```json
 {
@@ -284,13 +284,13 @@ Tested here:
   - `claude plugin validate` passes, and an isolated `CLAUDE_CONFIG_DIR` installs the plugin from this marketplace with 4 agents, 4 skills and the hook;
   - Codex 0.174 (`codex debug prompt-input`) shows the `team-executive` profile instructions, the `team-*` agents as spawnable roles, and the skills;
   - `npx skills add . --list` finds all four skills.
-- **One live guard check** with a model: Claude Code loaded the plugin with `--plugin-dir`, ran `engineering-team:reviewer` as the main agent with edits auto-accepted, and was asked to write `notes.txt`. The guard blocked the call (`engineering-team (reviewer): edit …/notes.txt is denied by this agent's rules`) and no file was created.
+- **Live guard checks** with a model. With the plugin loaded through a symlink, `engineering-team:reviewer` was asked to run `git commit`: the guard denied it. (Up to 0.1.1 the guard did not run through a symlink, and the commit succeeded.) Earlier: Claude Code loaded the plugin with `--plugin-dir`, ran `engineering-team:reviewer` as the main agent with edits auto-accepted, and was asked to write `notes.txt`. The guard blocked the call (`engineering-team (reviewer): edit …/notes.txt is denied by this agent's rules`) and no file was created.
 
 Not tested, or limited:
 
 - No end-to-end run of the agents doing real work with a model, in any harness. Discovery, the deterministic tooling and the single guard check above are tested; agent behavior is not. OpenCode's and Codex's enforcement were not exercised with a model.
 - The Claude Code guard relies on documented hook behavior: `agent_type` in the hook input, and `onFailure: "block"` (Claude Code 2.1.295 or later; older versions ignore it, and a failing guard would then let the call through).
-- The guard, like OpenCode's rules, matches shell text. Substitutions, `eval`, nested shells and `xargs` are blocked for agents with shell rules rather than analyzed.
+- The guard, like OpenCode's rules, matches shell text. The guard also checks `git -C dir push` as `git push`; OpenCode does not. Substitutions, `eval`, nested shells and `xargs` are blocked for agents with shell rules rather than analyzed.
 - For the standalone Claude install, it is unverified whether Claude Code applies agent-frontmatter hooks to an agent started with `claude --agent` as the main session. If not, the executive's delegation allowlist is enforced only through the plugin's hook.
 - Codex: there are no per-agent permissions. Delegation is model-driven: Codex spawns agents when instructions ask it to. Profiles are global only. The local Homebrew Codex on the development machine was broken, so Codex was checked with the npm release.
 - Windows is not supported by the shell tooling or the guard launcher (they need bash).
