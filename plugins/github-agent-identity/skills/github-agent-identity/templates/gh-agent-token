@@ -24,8 +24,8 @@ key=$conf/github-app.pem
 cache=$conf/github-token-cache.json
 
 # Checked before the cache: without the App's credentials nothing is handed out.
-[ -r "$app" ] || die "cannot read $app (the App is set up by the founder)"
-[ -r "$key" ] || die "cannot read $key (the App is set up by the founder)"
+[ -r "$app" ] || die "cannot read $app (the App is set up by the owner)"
+[ -r "$key" ] || die "cannot read $key (the App is set up by the owner)"
 app_id=$(jq -er '.app_id | numbers' "$app" 2>/dev/null) || die "no numeric app_id in $app"
 
 # Reuse the cached token until 5 minutes before it expires. TZ=UTC works around

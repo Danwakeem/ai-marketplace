@@ -99,12 +99,13 @@ sed 's/^status: in-progress /status: in-review /' work/tasks/T-0001-greeting/con
 git add -A && git commit -qm "T-0001: greet the owner" && git push -q origin t-0001-greeting
 out=$("$TMP/bin/gh" pr create --title "T-0001: add a greeting")
 expect_out "example.invalid/pr/1" "PR opened"
-# Scope creep is caught: editing the contract beyond status fails contract-diff.
-sed 's/^title: .*/title: Greet everyone/' work/tasks/T-0001-greeting/contract.md >"$TMP/creep"
-cp work/tasks/T-0001-greeting/contract.md "$TMP/orig" && cp "$TMP/creep" work/tasks/T-0001-greeting/contract.md
-out=$(../../scripts/work-check contract-diff "$(git rev-parse HEAD)" 2>&1)
-expect_out "changed; only the 'status:' line may differ" "contract-diff catches scope changes"
-cp "$TMP/orig" work/tasks/T-0001-greeting/contract.md
+# Scope creep is caught: CI fails when the worker rewrites its own contract.
+sed 's/^title: .*/title: Greet everyone/' work/tasks/T-0001-greeting/contract.md >c && mv c work/tasks/T-0001-greeting/contract.md
+git commit -qam "T-0001: easier contract"
+out=$(scripts/ci-local 2>&1)
+expect_out "changed; only the 'status:' line may differ" "CI catches a rewritten contract"
+expect_out "FAIL  5 contract-diff" "CI catches a rewritten contract"
+git reset -q --hard HEAD~1
 
 # --- reviewer: verifies the pushed head and writes verification.md (uncommitted) ---
 reviewed=$(git rev-parse HEAD)
