@@ -11,6 +11,7 @@ A bunch of AI agent skills and plugins I want to use across computers. One repo,
 | --- | --- |
 | [`github-agent-identity`](plugins/github-agent-identity/skills/github-agent-identity/SKILL.md) | Gives a repo's AI agents their own GitHub App bot identity: commits, pushes, PRs and merges are attributed to `<app>[bot]`, tokens are repo-scoped and last 1 hour, and the bot can't bypass branch protection. |
 | [`engineering-team`](#engineering-team) | A portable AI engineering team (executive, architect, worker, reviewer) and its operating model: task contracts, one worktree and PR per task, independent verification, and handoff through repository records. Works with OpenCode, Claude Code and Codex. |
+| [`engineering-principles`](plugins/engineering-principles/README.md) | Nine on-demand engineering skills (design first, subtract first, root causes, proof, blast radius, no comments and more) and Comment Sicko, a read-only comment reviewer. Adapted from Cursor's pstack. Works alone or with `engineering-team`. |
 | [`animation-studio`](#animation-studio) | A portable AI animation studio (director, storyboard artist, art director, cinematographer, animator, continuity supervisor, editor) that produces animated films with you: shot contracts, owner approvals, budget-enforced generation through configurable media providers, independent continuity review, reproducible FFmpeg edits, and file-based production state. Works with OpenCode, Claude Code and Codex. |
 
 Skills in `engineering-team`: [`work-contract`](plugins/engineering-team/skills/work-contract/SKILL.md), [`engineering-team-setup`](plugins/engineering-team/skills/engineering-team-setup/SKILL.md), [`engineering-team-resume`](plugins/engineering-team/skills/engineering-team-resume/SKILL.md).
@@ -29,7 +30,7 @@ npx skills add Danwakeem/ai-marketplace
 npx skills add Danwakeem/ai-marketplace --skill github-agent-identity -a opencode -g
 ```
 
-`npx skills` distributes skills only, not agents. For the engineering team's and the animation studio's agents, see below.
+`npx skills` distributes skills only, not agents. The agents of `engineering-team`, `engineering-principles` and `animation-studio` install as Claude Code plugins or with `scripts/install-agents.ts --plugin <name>`.
 
 ### Claude Code
 
@@ -37,6 +38,7 @@ npx skills add Danwakeem/ai-marketplace --skill github-agent-identity -a opencod
 /plugin marketplace add Danwakeem/ai-marketplace
 /plugin install github-agent-identity@danwakeem-ai-marketplace
 /plugin install engineering-team@danwakeem-ai-marketplace
+/plugin install engineering-principles@danwakeem-ai-marketplace
 /plugin install animation-studio@danwakeem-ai-marketplace
 ```
 
@@ -62,6 +64,8 @@ The engineering team is defined once and runs in OpenCode, Claude Code and Codex
 | `architect` | subagent | Research, evaluation design and proposals backed by evidence. Separates verified facts from assumptions and recommendations. Does not write product code. |
 | `worker` | subagent | Implements exactly one contract in its own worktree and owns the PR through review, CI and merge. Cannot edit governance files, decisions or the verification. |
 | `reviewer` | subagent | Verifies the pushed work against the contract with its own evidence, including adversarial cases. Records the commit it reviewed and its model. Never fixes the work. Preferably a different model family from the author. |
+
+The agents can also load skills from [`engineering-principles`](plugins/engineering-principles/README.md#with-the-engineering-team) when a situation calls for one. That plugin is optional and installed separately.
 
 The operating model:
 
@@ -341,6 +345,7 @@ plugins/<plugin>/
   .codex-plugin/plugin.json          # Codex plugin manifest
   skills/<skill>/SKILL.md            # the skill (plus any scripts/, templates/, references/)
 plugins/engineering-team/            # also definitions/, generated agents, hooks/ (see above)
+plugins/engineering-principles/      # same shape, MIT-licensed (adapted from pstack)
 plugins/animation-studio/            # same shape; definitions/team.yaml names the plugin and Codex prefix
 scripts/                             # generate-agents.ts, install-agents.ts (--plugin), check
 tests/                               # node --test suites and the end-to-end lifecycle test
@@ -356,4 +361,4 @@ tests/                               # node --test suites and the end-to-end lif
 
 ## License
 
-[The Unlicense](LICENSE): public domain.
+[The Unlicense](LICENSE): public domain. Except `plugins/engineering-principles`, which is adapted from pstack and [MIT-licensed](plugins/engineering-principles/LICENSE).

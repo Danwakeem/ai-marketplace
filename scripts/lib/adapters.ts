@@ -168,10 +168,13 @@ function instructions(team: Team, a: AgentDef, harness: Harness, variant: Render
   return `${substitute(team, a.body, harness, variant).replace(/\s*$/, '\n')}\n${boundaries(team, a, harness, variant)}`;
 }
 
-const HEADER = (file: string) => `Generated from ${file.replace(/^.*?(definitions\/)/, '$1')} by scripts/generate-agents.ts. Do not edit; change the definition and regenerate.`;
+function header(team: Team, file: string): string {
+  const origin = `Generated from ${file.replace(/^.*?(definitions\/)/, '$1')} by scripts/generate-agents.ts. Do not edit; change the definition and regenerate.`;
+  return [origin, ...(team.license ? ['', ...team.license.split('\n')] : [])].map((l) => `# ${l}`.trimEnd() + '\n').join('');
+}
 
-function frontmatter(header: string, fm: Record<string, Yaml>): string {
-  return `---\n# ${header}\n${toYaml(fm)}\n---\n`;
+function frontmatter(comment: string, fm: Record<string, Yaml>): string {
+  return `---\n${comment}${toYaml(fm)}\n---\n`;
 }
 
 function selected(ctx: RenderContext, id: string): boolean {
@@ -196,7 +199,7 @@ function renderOpenCode(team: Team, ctx: RenderContext): OutputFile[] {
     fm.permissions = perms;
     files.push({
       path: `agents/${localName(team, a.id, 'opencode')}.md`,
-      content: frontmatter(HEADER(a.file), fm) + '\n' + instructions(team, a, 'opencode', 'standalone'),
+      content: frontmatter(header(team, a.file), fm) + '\n' + instructions(team, a, 'opencode', 'standalone'),
       component: 'agent',
       id: a.id,
     });
@@ -210,7 +213,7 @@ function renderOpenCode(team: Team, ctx: RenderContext): OutputFile[] {
       body += `\n## Repository state (collected when this command ran)\n\n!\`${c.context_command} 2>&1 || echo "(${c.context_command} is missing or failed: collect the state by hand as skill ${c.skill} describes)"\`\n`;
     }
     body += '\n$ARGUMENTS\n';
-    files.push({ path: `commands/${name}.md`, content: frontmatter(HEADER(c.file), fm) + '\n' + body, component: 'command', id: c.id });
+    files.push({ path: `commands/${name}.md`, content: frontmatter(header(team, c.file), fm) + '\n' + body, component: 'command', id: c.id });
   }
   return files;
 }
@@ -269,7 +272,7 @@ function renderClaude(team: Team, ctx: RenderContext): OutputFile[] {
     }
     files.push({
       path: `agents/${name}.md`,
-      content: frontmatter(HEADER(a.file), fm) + '\n' + instructions(team, a, 'claude', ctx.variant),
+      content: frontmatter(header(team, a.file), fm) + '\n' + instructions(team, a, 'claude', ctx.variant),
       component: 'agent',
       id: a.id,
     });
@@ -283,7 +286,7 @@ function renderClaude(team: Team, ctx: RenderContext): OutputFile[] {
     body += substitute(team, c.body, 'claude', ctx.variant);
     if (c.context_command) body += `\nStart by running \`${c.context_command}\` from the repository root (if it is missing, collect the state by hand as skill \`${c.skill}\` describes).\n`;
     body += '\n$ARGUMENTS\n';
-    files.push({ path: `commands/${name}.md`, content: frontmatter(HEADER(c.file), fm) + '\n' + body, component: 'command', id: c.id });
+    files.push({ path: `commands/${name}.md`, content: frontmatter(header(team, c.file), fm) + '\n' + body, component: 'command', id: c.id });
   }
   const policy = guardPolicy(team);
   files.push({ path: plugin ? 'hooks/policies.json' : `${team.config.plugin}/policies.json`, content: JSON.stringify(policy, null, 2) + '\n', component: 'guard', id: 'policies' });
@@ -325,12 +328,11 @@ function renderCodex(team: Team, ctx: RenderContext): OutputFile[] {
     if (!selected(ctx, a.id)) continue;
     const name = localName(team, a.id, 'codex');
     const text = instructions(team, a, 'codex', 'standalone');
-    const header = `# ${HEADER(a.file)}\n`;
     const model = ctx.models[a.id] ? `model = ${tomlString(ctx.models[a.id])}\n` : '';
     if (a.mode === 'subagent') {
       files.push({
         path: `agents/${name}.toml`,
-        content: `${header}name = ${tomlString(name)}\ndescription = ${tomlString(a.description)}\n${model}developer_instructions = ${tomlMultiline(text, a.file)}\n`,
+        content: `${header(team, a.file)}name = ${tomlString(name)}\ndescription = ${tomlString(a.description)}\n${model}developer_instructions = ${tomlMultiline(text, a.file)}\n`,
         component: 'agent',
         id: a.id,
       });
@@ -339,7 +341,7 @@ function renderCodex(team: Team, ctx: RenderContext): OutputFile[] {
     const sandbox = a.harness.codex?.profile_sandbox ? `sandbox_mode = ${tomlString(a.harness.codex.profile_sandbox)}\n` : '';
     files.push({
       path: `${name}.config.toml`,
-      content: `${header}# Profile: codex --profile ${name}\n${model}${sandbox}developer_instructions = ${tomlMultiline(text, a.file)}\n`,
+      content: `${header(team, a.file)}# Profile: codex --profile ${name}\n${model}${sandbox}developer_instructions = ${tomlMultiline(text, a.file)}\n`,
       component: 'profile',
       id: a.id,
     });

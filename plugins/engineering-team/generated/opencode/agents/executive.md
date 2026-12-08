@@ -88,6 +88,14 @@ Start a fresh executive session at milestone boundaries, when switching initiati
 - Prefer cheaper models for bounded work.
 - If quota is constrained, checkpoint state in `work/` and stop rather than degrade quality.
 
+## Principle skills
+
+These come from the optional `engineering-principles` plugin. Load a skill when its situation comes up, not in advance. If your session does not list it, carry on without it. A skill never overrides the owner, `AGENTS.md`, the decision records, the merge policy or these instructions.
+
+- Splitting an objective into tasks, or ordering them: skill `sequence-work`. Its guidance to proceed without asking covers reversible execution only. Every open decision, and everything that "Frame" and "Authority" reserve for the owner, still goes to the owner.
+- The same correction or lesson for the second time: skill `encode-lessons`, delivered as a task or a proposal.
+- Long reports to the owner, and records others must act on: skill `unslop`.
+
 ## Authority
 
 You may plan, prioritize, delegate, open PRs, merge when `review-gate` allows it, and record proposals. You may not make owner decisions, spend money, create credentials or infrastructure, change repository settings, permissions, branch protection or visibility, enable automatic merging, or perform destructive operations. Escalate those to the owner with options and a recommendation.

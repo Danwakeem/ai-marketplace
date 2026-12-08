@@ -35,7 +35,8 @@ test('the README covers every plugin, and the repository is licensed', () => {
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   assert.match(readFileSync(join(ROOT, 'LICENSE'), 'utf8'), /released into the public domain/);
   for (const name of plugins) {
-    assert.equal(json(`plugins/${name}/.claude-plugin/plugin.json`).license, 'Unlicense', `${name}: license in plugin.json`);
+    const license = existsSync(join(ROOT, 'plugins', name, 'LICENSE')) ? 'MIT' : 'Unlicense';
+    assert.equal(json(`plugins/${name}/.claude-plugin/plugin.json`).license, license, `${name}: license in plugin.json`);
     assert.ok(readme.includes(`\`${name}\``), `README mentions ${name}`);
   }
 });
@@ -54,67 +55,70 @@ test('skills have npx-skills-compatible frontmatter (name = folder, kebab-case, 
 });
 
 // Files that ship to other projects or machines: definitions, generated agents, skills, templates, hooks.
-function shipped(plugin = 'engineering-team'): string[] {
-  const out: string[] = [];
-  const walk = (d: string) => {
-    for (const f of readdirSync(d)) {
-      const p = join(d, f);
-      if (statSync(p).isDirectory()) walk(p);
-      else out.push(p);
-    }
-  };
-  for (const d of ['definitions', 'agents', 'commands', 'hooks', 'generated', 'skills']) walk(join(ROOT, 'plugins', plugin, d));
-  return out;
+function shipped(plugin: string): string[] {
+  return ['definitions', 'agents', 'commands', 'hooks', 'generated', 'skills']
+    .map((d) => join(ROOT, 'plugins', plugin, d))
+    .filter((d) => existsSync(d))
+    .flatMap((d) => readdirSync(d, { recursive: true, encoding: 'utf8' }).map((f) => join(d, f)))
+    .filter((p) => statSync(p).isFile() && !/\.(png|mp4)$/.test(p));
+}
+
+type Forbidden = [RegExp, string][];
+const FORBIDDEN_EVERYWHERE: Forbidden = [
+  [/\bfounder\b/i, "the word 'founder' (use 'owner')"],
+  [/\/Users\/|\/home\/[a-z]|C:\\\\Users/, 'machine path'],
+  [/danwakeem/i, 'repository owner or person'],
+  [/\b(claude-agent\/|gpt-\d|claude-(opus|sonnet|haiku)-\d|anthropic\/claude)/i, 'hard-coded model id'],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}/, 'credential'],
+];
+const PROJECT_AGNOSTIC: Forbidden = [
+  [/trade-?bot|alpaca|openrouter|day.?trad|spectral|\bpaper trading\b/i, 'source-project domain'],
+  [/\buv run\b|\bpytest\b|\bpnpm\b|\bshadcn\b|\bReact\b/, 'stack choice (allowed only as examples in ci-project)'],
+];
+const CURSOR_ONLY: Forbidden = [
+  [/\.cursor\b|poteto|AskQuestion|disable-model-invocation/, 'Cursor-specific mechanism left over from pstack'],
+];
+
+function leaks(plugin: string, forbidden: Forbidden): string[] {
+  return shipped(plugin).flatMap((f) => {
+    const text = readFileSync(f, 'utf8');
+    return forbidden.flatMap(([re, what]) => {
+      const m = re.exec(text);
+      return m ? [`${relative(ROOT, f)}: ${what}: '${m[0]}'`] : [];
+    });
+  });
 }
 
 test('nothing project-specific, personal or secret leaks into shipped files', () => {
-  const forbidden: [RegExp, string][] = [
-    [/trade-?bot|alpaca|openrouter|day.?trad|spectral|\bpaper trading\b/i, 'source-project domain'],
-    [/\bfounder\b/i, "the word 'founder' (use 'owner')"],
-    [/\/Users\/|\/home\/[a-z]|C:\\\\Users/, 'machine path'],
-    [/danwakeem|Danwakeem/, 'repository owner or person'],
-    [/\b(claude-agent\/|gpt-\d|claude-(opus|sonnet|haiku)-\d|anthropic\/claude)/i, 'hard-coded model id'],
-    [/\buv run\b|\bpytest\b|\bpnpm\b|\bshadcn\b|\bReact\b/, 'stack choice (allowed only as examples in ci-project)'],
-    [/-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}/, 'credential'],
-  ];
-  const problems: string[] = [];
-  for (const f of shipped()) {
-    const rel = relative(ROOT, f);
-    const text = readFileSync(f, 'utf8');
-    for (const [re, what] of forbidden) {
-      if (what.startsWith('stack') && rel.endsWith('templates/seed/scripts/ci-project')) continue;
-      const m = re.exec(text);
-      if (m) problems.push(`${rel}: ${what}: '${m[0]}'`);
-    }
-    if (!/\.test\.sh$/.test(rel) && /\bD-0\d{3}\b|\bINIT-\d{3}\b/.test(text)) problems.push(`${rel}: concrete decision or initiative id (use D-NNNN)`);
-  }
-  assert.deepEqual(problems, []);
+  const ciProjectExamples = /templates\/seed\/scripts\/ci-project: stack choice/;
+  assert.deepEqual(leaks('engineering-team', [...FORBIDDEN_EVERYWHERE, ...PROJECT_AGNOSTIC]).filter((p) => !ciProjectExamples.test(p)), []);
+  assert.deepEqual(leaks('engineering-team', [[/\bD-0\d{3}\b|\bINIT-\d{3}\b/, 'concrete decision or initiative id (use D-NNNN)']]).filter((p) => !/\.test\.sh: /.test(p)), []);
+  assert.deepEqual(leaks('engineering-principles', [...FORBIDDEN_EVERYWHERE, ...PROJECT_AGNOSTIC, ...CURSOR_ONLY]), []);
 });
 
 test('nothing personal, machine-specific, secret or film-specific leaks into the animation studio', () => {
   // Provider names are expected here (the studio documents its integrations); model ids are
   // allowed only in the registry examples and never in agent definitions or generated agents.
-  const forbidden: [RegExp, string][] = [
-    [/\bfounder\b/i, "the word 'founder' (use 'owner')"],
-    [/\/Users\/|\/home\/[a-z]|C:\\\\Users/, 'machine path'],
-    [/danwakeem|Danwakeem/, 'repository owner or person'],
-    [/\b(claude-agent\/|gpt-\d|claude-(opus|sonnet|haiku)-\d|anthropic\/claude)/i, 'hard-coded model id'],
-    [/-----BEGIN [A-Z ]*PRIVATE KEY-----\n|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}/, 'credential'],
-  ];
-  const agentFiles = /^plugins\/animation-studio\/(definitions|agents|generated)\//;
-  const problems: string[] = [];
-  for (const f of shipped('animation-studio')) {
-    const rel = relative(ROOT, f);
-    if (/\.(png|mp4)$/.test(rel)) continue;
-    const text = readFileSync(f, 'utf8');
-    for (const [re, what] of forbidden) {
-      const m = re.exec(text);
-      if (m) problems.push(`${rel}: ${what}: '${m[0]}'`);
+  assert.deepEqual(leaks('animation-studio', FORBIDDEN_EVERYWHERE), []);
+  const agentFile = /^plugins\/animation-studio\/(definitions|agents|generated)\//;
+  assert.deepEqual(leaks('animation-studio', [[/\b(kling|seedance|veo\d|sora|runway|fal-ai\/|elevenlabs\/)/i, 'a media model id in an agent file (models belong in production/providers.yaml)']]).filter((p) => agentFile.test(p)), []);
+  assert.deepEqual(leaks('animation-studio', [[/\bD-0\d{3}\b|\bR-0\d{3}\b/, 'concrete decision or request id (use D-NNNN, R-NNNN)']]).filter((p) => !/\.mjs: /.test(p)), []);
+});
+
+test('every skill that an agent or skill names exists, and names from another plugin are marked optional', () => {
+  const owner = new Map(plugins.flatMap((p) => readdirSync(join(ROOT, 'plugins', p, 'skills')).map((s) => [s, p] as const)));
+  for (const p of plugins) {
+    for (const f of shipped(p).filter((x) => x.endsWith('.md') && !/\/(agents|generated|templates)\//.test(x))) {
+      const text = readFileSync(f, 'utf8');
+      for (const [, name] of text.matchAll(/\bskills? `([a-z0-9-]+)`/g)) {
+        const from = owner.get(name);
+        assert.ok(from, `${relative(ROOT, f)}: skill \`${name}\` does not exist`);
+        if (from === 'engineering-principles' && p !== from) {
+          assert.match(text, /optional `engineering-principles` plugin.*If your session does not list it, carry on without it/s, `${relative(ROOT, f)}: names \`${name}\` without saying that it is optional`);
+        }
+      }
     }
-    if (agentFiles.test(rel) && /\b(kling|seedance|veo\d|sora|runway|fal-ai\/|elevenlabs\/)/i.test(text)) problems.push(`${rel}: a media model id in an agent file (models belong in production/providers.yaml)`);
-    if (/\bD-0\d{3}\b|\bR-0\d{3}\b/.test(text) && !rel.endsWith('.mjs')) problems.push(`${rel}: concrete decision or request id (use D-NNNN, R-NNNN)`);
   }
-  assert.deepEqual(problems, []);
 });
 
 test('the github-agent-identity plugin is unchanged in shape and still self-contained', () => {
