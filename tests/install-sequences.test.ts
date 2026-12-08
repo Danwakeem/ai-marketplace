@@ -64,6 +64,7 @@ test('update repeats each harness exactly as it was installed', () => {
     ['install --harness claude --agents reviewer --components agents,guard', 'install --harness claude --components commands'],
     ['install --harness codex --components agents', 'install --harness codex --agents reviewer --components profiles'],
     ['install --harness opencode', 'uninstall --agents worker'],
+    ['install --harness opencode --agents executive --components commands'],
     ['install --harness opencode,codex', 'uninstall --components skills'],
   ]) {
     const h = home();
@@ -125,6 +126,16 @@ test('linked agent directories never give Claude Code an agent without its guard
   assert.deepEqual(installed(h), []);
 });
 
+test('update leaves alone a file that the owner kept with --skip-conflicts', () => {
+  const h = home();
+  const mine = join(h, '.config/opencode/agents/worker.md');
+  mkdirSync(join(mine, '..'), { recursive: true });
+  writeFileSync(mine, 'my own worker\n');
+  assert.equal(inst(h, 'install --harness opencode --skip-conflicts').code, 1);
+  assert.match(ok(h, 'update').out.at(-1)!, /^0 change\(s\)/);
+  assert.equal(readFileSync(mine, 'utf8'), 'my own worker\n');
+});
+
 test('uninstall works while a definition is broken', () => {
   const h = home();
   const plugin = copyPlugin();
@@ -156,11 +167,12 @@ test('update --harness leaves the other harnesses alone', () => {
 test('update adds an agent that joined the team after a full install, and not after a partial one', () => {
   for (const [args, expected] of [
     ['install --harness opencode', ['architect.md', 'executive.md', 'reviewer.md', 'tester.md', 'worker.md']],
+    ['install --harness opencode, install --harness opencode --agents worker', ['architect.md', 'executive.md', 'reviewer.md', 'tester.md', 'worker.md']],
     ['install --harness opencode --agents worker', ['worker.md']],
   ] as const) {
     const h = home();
     const plugin = copyPlugin();
-    ok(h, args, plugin);
+    for (const a of args.split(', ')) ok(h, a, plugin);
     writeFileSync(join(plugin, 'definitions/tester.md'), readFileSync(join(plugin, 'definitions/worker.md'), 'utf8').replace('id: worker', 'id: tester'));
     ok(h, 'update', plugin);
     assert.deepEqual(opencodeAgents(h), expected, args);
@@ -199,6 +211,19 @@ test('a partial install with --config keeps the models of the other agents', () 
   }
   ok(h, 'update');
   for (const agent of ['worker', 'reviewer']) assert.ok(readFileSync(join(h, `.config/opencode/agents/${agent}.md`), 'utf8').includes(`model: other/${agent}`), agent);
+});
+
+test('a partial install with --config keeps the models of the default file', () => {
+  const h = home();
+  const agent = (id: string) => readFileSync(join(h, `.config/opencode/agents/${id}.md`), 'utf8');
+  mkdirSync(join(h, '.config/engineering-team'), { recursive: true });
+  writeFileSync(join(h, '.config/engineering-team/config.json'), JSON.stringify({ models: { opencode: { reviewer: 'other/rev' } } }));
+  writeFileSync(join(h, 'w.json'), JSON.stringify({ models: { opencode: { worker: 'other/wrk' } } }));
+  ok(h, 'install --harness opencode');
+  ok(h, `install --harness opencode --agents worker --config ${join(h, 'w.json')}`);
+  ok(h, 'update');
+  assert.match(agent('reviewer'), /^model: other\/rev$/m);
+  assert.match(agent('worker'), /^model: other\/wrk$/m);
 });
 
 test('the default models file is read again on every update', () => {
@@ -313,6 +338,10 @@ test('a manifest written by an older installer still updates and uninstalls', ()
   const before = installed(h);
   assert.match(ok(h, 'update').out.at(-1)!, /^0 change\(s\)/);
   assert.deepEqual(installed(h), before);
+  const plugin = copyPlugin();
+  writeFileSync(join(plugin, 'definitions/tester.md'), readFileSync(join(plugin, 'definitions/worker.md'), 'utf8').replace('id: worker', 'id: tester'));
+  ok(h, 'update', plugin);
+  assert.ok(opencodeAgents(h).includes('tester.md'), 'that update recorded a whole team');
   ok(h, 'uninstall');
   assert.deepEqual(installed(h), []);
 });
