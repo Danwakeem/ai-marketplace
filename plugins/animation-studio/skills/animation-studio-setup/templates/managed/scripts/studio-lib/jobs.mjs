@@ -475,8 +475,13 @@ export const TRANSITIONS = {
   revision: ['storyboarded', 'keyframes-ready', 'blocked'],
   blocked: ['planned', 'storyboarded', 'keyframes-ready', 'revision'],
 };
-// Set only by the tooling: awaiting-approval (request spec), generating (approve spec, or a
-// retake), in-review (a take finishes), approved (approve take), edited (render a locked cut).
+const SET_BY_TOOLING = {
+  'awaiting-approval': '`scripts/studio request spec`',
+  generating: 'an approved spec (or a retake with `scripts/studio generate`)',
+  'in-review': 'a finished take',
+  approved: 'the owner approving a take',
+  edited: 'rendering the locked cut (`scripts/studio render`)',
+};
 
 export function transition(shot, to, by, note = null) {
   const from = shot.doc.state.status;
@@ -490,7 +495,7 @@ export function setStatus(root, shotId, to, { by, note }) {
     const shot = loadShot(root, shotId);
     const from = shot.doc.state.status;
     if (!TRANSITIONS[from]?.includes(to)) {
-      const tool = { 'awaiting-approval': '`scripts/studio request spec`', generating: 'an approved spec (or a retake with `scripts/studio generate`)', 'in-review': 'a finished take', approved: 'the owner approving a take', edited: 'rendering the locked cut (`scripts/studio render`)' }[to];
+      const tool = SET_BY_TOOLING[to];
       throw new StudioError(`${shotId}: ${from} -> ${to} is not allowed${tool ? `; ${to} is set by ${tool}` : ` (allowed: ${TRANSITIONS[from].join(', ')})`}`);
     }
     if ((to === 'blocked' || to === 'revision') && !note) throw new StudioError(`${to} needs --note with the reason`);

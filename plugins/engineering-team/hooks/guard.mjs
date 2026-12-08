@@ -34,15 +34,13 @@ export function decide(rules, action, resource) {
   return effect;
 }
 
-// Text before a command that does not change which command runs.
-const PREFIXES = [
+const TRANSPARENT_PREFIXES = [
   /^[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S*)(?: |$)/,
   /^(?:env(?: -i)?|command(?: -p)?|time(?: -p)?|exec|nohup|builtin)(?: |$)/,
   /^timeout(?: -[ks] \S+| --[a-z-]+(?:=\S+)?)* [\d.]+[smhd]?(?: |$)/,
   /^(?:if|then|elif|else|while|until|do|!|\{)(?: |$)/,
 ];
-// Options between 'git' and its subcommand.
-const GIT_OPTIONS = /^git(?: (?:-[Cc]|--git-dir|--work-tree) (?:'[^']*'|"[^"]*"|[^\s'"])+| --?[A-Za-z][\w-]*(?:=\S+)?)+(?= )/;
+const GIT_GLOBAL_OPTIONS = /^git(?: (?:-[Cc]|--git-dir|--work-tree) (?:'[^']*'|"[^"]*"|[^\s'"])+| --?[A-Za-z][\w-]*(?:=\S+)?)+(?= )/;
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish']);
 
 // splitShell: split a command line into simple commands. Returns null when the text
@@ -101,7 +99,7 @@ function splitShell(text) {
   for (let p of parts) {
     p = p.trim().replace(/\s+/g, ' ');
     const written = p;
-    for (let re; (re = PREFIXES.find((x) => x.test(p))); ) p = p.replace(re, '');
+    for (let re; (re = TRANSPARENT_PREFIXES.find((x) => x.test(p))); ) p = p.replace(re, '');
     if (!p) continue;
     const first = p.split(' ')[0];
     const base = first.includes('/') ? first.slice(first.lastIndexOf('/') + 1) : first;
@@ -109,7 +107,7 @@ function splitShell(text) {
     if (SHELLS.has(base) && / -[a-z]*c( |$)/.test(p)) return null;
     // Always checked as written too, so that removing a prefix can add a match but never lose one.
     const named = base + p.slice(first.length);
-    out.push(...new Set([written, p, named, named.replace(GIT_OPTIONS, 'git')]));
+    out.push(...new Set([written, p, named, named.replace(GIT_GLOBAL_OPTIONS, 'git')]));
   }
   return out;
 }

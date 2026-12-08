@@ -263,7 +263,6 @@ export function parseCommand(path: string, label = path): CommandDef {
   return def;
 }
 
-// Per-plugin settings from definitions/team.yaml.
 export interface TeamConfig {
   plugin: string; // plugin name: Claude Code namespace, guard directory, installer manifest directory
   title: string; // human title used in generated reports
