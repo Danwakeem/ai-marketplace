@@ -1,0 +1,13 @@
+{
+  "name": "engineering-principles",
+  "version": "0.1.0",
+  "description": "Engineering principles as on-demand skills (design first, subtract first, root causes, proof, blast radius, no comments, unslop) plus Comment Sicko, a read-only comment reviewer. Adapted from Cursor's pstack.",
+  "author": {
+    "name": "Danwakeem",
+    "url": "https://github.com/Danwakeem"
+  },
+  "homepage": "https://github.com/Danwakeem/ai-marketplace",
+  "repository": "https://github.com/Danwakeem/ai-marketplace",
+  "license": "MIT",
+  "keywords": ["engineering", "principles", "code-review", "comments", "testing", "refactoring", "agents"]
+}
