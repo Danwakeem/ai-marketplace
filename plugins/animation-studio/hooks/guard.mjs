@@ -116,7 +116,7 @@ function splitShell(text) {
       const named = base + p.slice(first.length);
       for (const c of [p, named, named.replace(GIT_GLOBAL_OPTIONS, 'git')]) candidates.add(c);
     }
-    if (readings.some(Boolean)) out.push(...candidates);
+    if (written) out.push(...candidates);
   }
   return out;
 }

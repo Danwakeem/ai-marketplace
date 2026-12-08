@@ -66,7 +66,7 @@ test('an agent limited to listed commands cannot hide another one behind a wrapp
   const policy = { rules: [{ action: 'shell', resource: '*', effect: 'deny' }, { action: 'shell', resource: 'git diff *', effect: 'allow' }] };
   const effect = (command: string) => evaluate(policy, { tool_name: 'Bash', tool_input: { command }, cwd: '/repo' }, env, 'x:').effect;
   assert.equal(effect('git diff main'), 'allow');
-  for (const c of ['env -Srm git diff', 'command time -osrc/a.ts git diff', 'GIT_EXTERNAL_DIFF=./run git diff', 'git -c diff.external=./run diff']) assert.equal(effect(c), 'deny', c);
+  for (const c of ['env -Srm git diff', 'command time -osrc/a.ts git diff', 'GIT_EXTERNAL_DIFF=./run git diff', 'X=1>src/a.ts', 'git -c diff.external=./run diff']) assert.equal(effect(c), 'deny', c);
 });
 
 test('edits are checked for every edit tool, and refused without a path', () => {
