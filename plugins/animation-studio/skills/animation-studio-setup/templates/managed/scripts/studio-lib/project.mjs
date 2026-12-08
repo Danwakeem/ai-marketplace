@@ -32,7 +32,6 @@ export const ID = {
   scene: /^sc\d{2,3}$/,
   shot: /^(sc\d{2,3})-(sh\d{3}[a-z]?)$/,
   asset: /^[a-z0-9]+(-[a-z0-9]+)*$/,
-  request: /^R-\d{4}$/,
   take: /^[tia]\d{3}$/,
 };
 
@@ -268,10 +267,6 @@ export function specHash(shotDoc) {
 
 // A take is one generation job: takes/<id>/take.yaml under a shot (video) or under any
 // other target directory (images and audio for assets, keyframes, references, audio).
-export function takeRef(root, takeDir) {
-  return rel(root, takeDir);
-}
-
 export function takeDirOf(root, ref) {
   const abs = inside(root, ref);
   if (!/\/takes\/[tia]\d{3}$/.test(ref)) throw new StudioError(`'${ref}' is not a take reference (…/takes/t001)`, 2);
@@ -468,8 +463,4 @@ export function credential(root, name) {
     }
   }
   return null;
-}
-
-export function fileSize(p) {
-  return statSync(p).size;
 }

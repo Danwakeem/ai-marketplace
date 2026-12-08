@@ -99,7 +99,6 @@ sed 's/^status: in-progress /status: in-review /' work/tasks/T-0001-greeting/con
 git add -A && git commit -qm "T-0001: greet the owner" && git push -q origin t-0001-greeting
 out=$("$TMP/bin/gh" pr create --title "T-0001: add a greeting")
 expect_out "example.invalid/pr/1" "PR opened"
-# Scope creep is caught: CI fails when the worker rewrites its own contract.
 sed 's/^title: .*/title: Greet everyone/' work/tasks/T-0001-greeting/contract.md >c && mv c work/tasks/T-0001-greeting/contract.md
 git commit -qam "T-0001: easier contract"
 out=$(scripts/ci-local 2>&1)

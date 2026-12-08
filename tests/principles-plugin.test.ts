@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { check } from '../scripts/generate-agents.ts';
 import { run } from '../scripts/install-agents.ts';
 import { ROOT, tmp, cleanup } from './helpers.ts';
-// @ts-ignore: plain JavaScript shipped with the plugin
 import { evaluate } from '../plugins/engineering-principles/hooks/guard.mjs';
 
 after(cleanup);
