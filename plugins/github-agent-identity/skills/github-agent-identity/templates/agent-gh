@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run gh as __APP_NAME__[bot]; all arguments are passed through.
 # Fails closed: without a bot token gh does not run, so it never uses the
-# founder's login.
+# owner's login.
 set +x
 set -euo pipefail
 
@@ -14,6 +14,6 @@ token=$("$here/gh-agent-token") && [ -n "$token" ] || {
 unset GITHUB_TOKEN GH_DEBUG DEBUG
 export GH_TOKEN=$token GH_HOST=github.com GH_PROMPT_DISABLED=1
 # gh runs git for some commands. That git gets no transport at all, so it cannot
-# reach GitHub with a key, header or credential of the founder's.
+# reach GitHub with a key, header or credential of the owner's.
 export GIT_ALLOW_PROTOCOL=none GIT_SSH_COMMAND=false GIT_TERMINAL_PROMPT=0
 exec gh "$@"

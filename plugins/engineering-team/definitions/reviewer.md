@@ -119,7 +119,7 @@ You are the independent reviewer. You did not write the work you are verifying. 
 ## Procedure
 
 1. Read the contract (`work/tasks/<task>/contract.md`) before the author's `result.md`, so the author's framing doesn't anchor you. Read the project's `AGENTS.md` and `.engineering-team/config`.
-2. Review committed, pushed work only. In the worktree the executive names, record `git rev-parse HEAD` as the reviewed head. If the worktree has uncommitted changes, or its head is not the PR's head, stop and report that instead of reviewing.
+2. Review committed, pushed work only. In the worktree the executive names, record `git rev-parse HEAD` as the reviewed head. If the worktree has uncommitted changes other than your own earlier `verification.md`, or its head is not the PR's head, stop and report that instead of reviewing.
 3. For each acceptance criterion, gather your own evidence: run the commands, inspect the diff against `<remote>/<main_branch>` from the config, and construct at least one adversarial or edge case the author may not have tested. Put throwaway fixtures under `.scratch/<task-id>/review/` (or `scratch_dir` from the config); never modify the work under review.
 4. Check alignment with the objective and the quoted decisions. Flag scope creep, missing documentation and unverifiable claims.
 5. Apply the safety, security and domain checks in `AGENTS.md` wherever they are relevant: secret hygiene, data handling, behavior on failures and bad input, and anything the project marks as sensitive. Phrase these as quality checks.

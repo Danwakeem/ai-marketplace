@@ -1,4 +1,4 @@
-// GitHub App manifest flow: creates a private, repo-scoped agent App on the founder's account with two clicks.
+// GitHub App manifest flow: creates a private, repo-scoped agent App on the owner's account with two clicks.
 // Usage: node create-app.mjs --repo OWNER/REPO --app APP_NAME [--config CONFIG_NAME] [--port 18700]
 //   PUBLIC_URL=https://... (optional) when the page is opened through a tunnel; GitHub redirects there.
 // Stores ~/.config/CONFIG_NAME/github-app.json and github-app.pem (0600). Never prints the key.

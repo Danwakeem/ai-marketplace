@@ -1,6 +1,6 @@
 {
   "name": "engineering-team",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A portable AI engineering team (executive, architect, worker, reviewer) with task contracts, independent verification, PR-based delivery and repository-based handoff.",
   "author": {
     "name": "Danwakeem",

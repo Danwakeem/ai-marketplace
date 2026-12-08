@@ -18,7 +18,7 @@ The project keeps copies of these templates in `work/templates/`. They must stay
 `scripts/work-check` checks the records:
 
 - `lint`: required fields and headings, IDs, status rules.
-- `contract-diff`: CI fails if an existing contract changes in anything but `status:`.
+- `contract-diff`: CI fails if a contract changes in anything but `status:`, also when the same PR added it, once it has been `in-progress`. If two tasks got the same ID, start the later one again on a new branch instead of renaming it.
 - `review-gate`: no change after the reviewed commit except `verification.md` and `status:`, plus the merge policy.
 
 ## contract.md template

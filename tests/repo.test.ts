@@ -68,6 +68,7 @@ const FORBIDDEN_EVERYWHERE: Forbidden = [
   [/\bfounder\b/i, "the word 'founder' (use 'owner')"],
   [/\/Users\/|\/home\/[a-z]|C:\\\\Users/, 'machine path'],
   [/danwakeem/i, 'repository owner or person'],
+  [/rulesets\/\d{5,}/, "a repository's ruleset id"],
   [/\b(claude-agent\/|gpt-\d|claude-(opus|sonnet|haiku)-\d|anthropic\/claude)/i, 'hard-coded model id'],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}/, 'credential'],
 ];
@@ -94,6 +95,7 @@ test('nothing project-specific, personal or secret leaks into shipped files', ()
   assert.deepEqual(leaks('engineering-team', [...FORBIDDEN_EVERYWHERE, ...PROJECT_AGNOSTIC]).filter((p) => !ciProjectExamples.test(p)), []);
   assert.deepEqual(leaks('engineering-team', [[/\bD-0\d{3}\b|\bINIT-\d{3}\b/, 'concrete decision or initiative id (use D-NNNN)']]).filter((p) => !/\.test\.sh: /.test(p)), []);
   assert.deepEqual(leaks('engineering-principles', [...FORBIDDEN_EVERYWHERE, ...PROJECT_AGNOSTIC, ...CURSOR_ONLY]), []);
+  assert.deepEqual(leaks('github-agent-identity', FORBIDDEN_EVERYWHERE), []);
 });
 
 test('nothing personal, machine-specific, secret or film-specific leaks into the animation studio', () => {
