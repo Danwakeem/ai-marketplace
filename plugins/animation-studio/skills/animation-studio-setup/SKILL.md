@@ -82,12 +82,13 @@ managed file exists with different content and was left alone: compare and resol
 - **`CLAUDE.md`**: if it exists, add a line `@AGENTS.md`.
 - **`.gitignore`**: if it existed, append `templates/snippets/gitignore.txt`.
 - **`production/production.yaml`**: the owner's answers (title, format, `planned_usd`,
-  `allowed_providers`, `approvals.allow_flag`, `media`). The owner edits this file or approves a
-  proposal; agents never edit it directly after setup.
+  `allowed_providers`, `approvals.allow_flag`, `media`). The owner edits this file, or
+  approves a proposal filed with `scripts/studio request config production`. Agents never edit it,
+  including during setup.
 - **`production/providers.yaml`**: keep `mock`; add real models only from
   `studio-providers/references/registry-examples.yaml` after re-verifying them (skill `studio-providers`).
 - **Harness permissions** for every agent in this project (optional, with the owner's approval):
-  OpenCode `permission` in `opencode.jsonc`, Claude Code `permissions.deny` in
+  OpenCode `permissions` in `opencode.jsonc`, Claude Code `permissions.deny` in
   `.claude/settings.json`. Deny paid-generation MCP tools to agents (see `studio-providers`).
 
 ### 5. Validate
@@ -101,8 +102,8 @@ scripts/studio providers
 node <skill>/scripts/studio-scaffold.mjs --status
 ```
 
-Rehearse once with the mock provider (no money, no keys): follow the walkthrough in the
-marketplace README ("Your first production"), or let the director run it on a throwaway branch.
+Rehearse once with the mock provider (no money, no keys): follow "Your first production"
+in the marketplace repository's `plugins/animation-studio/README.md`, or let the director run it on a throwaway branch.
 
 ### 6. Deliver and hand over
 

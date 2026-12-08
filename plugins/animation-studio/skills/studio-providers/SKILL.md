@@ -92,7 +92,7 @@ never come from the provider.
 - **fal MCP server** and **OpenRouter MCP server**: good for discovering models, reading their
   schemas and prices. **Do not generate through them**: calls through an MCP tool bypass the
   budget ledger, attempt limits and records. Deny their generation tools to studio agents in the
-  harness configuration (OpenCode `permission`, Claude Code `permissions.deny`), or do not enable
+  harness configuration (OpenCode `permissions`, Claude Code `permissions.deny`), or do not enable
   those servers for the production.
 - **ElevenLabs** (TTS, sound effects, music) is reachable through fal (`elevenlabs/...` endpoints)
   with the same queue adapter, so it is budget-checked. Its own MCP server has the same caveat.

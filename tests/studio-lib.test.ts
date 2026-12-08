@@ -9,10 +9,8 @@ import { readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync } from 
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { cleanup } from './helpers.ts';
-import { production, studio, ok, editYaml, takeYaml, shotYaml, fillShot, live, LIB, SETUP, STUDIO, parseYaml, dumpYaml, ledger } from './studio.helpers.ts';
-// @ts-ignore: plain JavaScript shipped with the plugin
+import { production, studio, ok, editYaml, takeYaml, shotYaml, fillShot, live, SETUP, STUDIO, parseYaml, dumpYaml, ledger } from './studio.helpers.ts';
 import { validate } from '../plugins/animation-studio/skills/animation-studio-setup/templates/managed/scripts/studio-lib/schema.mjs';
-// @ts-ignore: plain JavaScript shipped with the plugin
 import { urlAllowed, mapParams, capabilityProblems, estimate, errorText, takesPrompt } from '../plugins/animation-studio/skills/animation-studio-setup/templates/managed/scripts/studio-lib/providers.mjs';
 
 after(cleanup);

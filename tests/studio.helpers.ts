@@ -5,13 +5,11 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, tmp } from './helpers.ts';
-// @ts-ignore: plain JavaScript shipped with the plugin
 import { parseYaml, dumpYaml } from '../plugins/animation-studio/skills/animation-studio-setup/templates/managed/scripts/studio-lib/yaml.mjs';
 
 export const STUDIO = join(ROOT, 'plugins', 'animation-studio');
 export const SETUP = join(STUDIO, 'skills', 'animation-studio-setup');
 export const SCAFFOLD = join(SETUP, 'scripts', 'studio-scaffold.mjs');
-export const LIB = join(SETUP, 'templates', 'managed', 'scripts', 'studio-lib');
 export { parseYaml, dumpYaml };
 
 export const HAVE_FFMPEG = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0 && spawnSync('ffprobe', ['-version'], { stdio: 'ignore' }).status === 0;
@@ -121,7 +119,6 @@ export function ledger(repo: string): any[] {
   }
 }
 
-export const LIVE = { allow_flag: true };
 // live: settings for a mock rehearsal that may approve with --yes.
 export function live(p: any) {
   p.approvals.allow_flag = true;
