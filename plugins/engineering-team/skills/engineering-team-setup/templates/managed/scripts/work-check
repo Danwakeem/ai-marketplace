@@ -26,8 +26,9 @@ Commands:
   lint [DIR]    validate every task record in DIR
   board [DIR]   list tasks by status: id, status, assignee, title
   contract-diff BASE_REF
-                fail if a contract.md that exists at BASE_REF was deleted or
-                changed in any line other than its frontmatter 'status:'
+                fail if a contract.md was deleted or changed in any line other
+                than its frontmatter 'status:', compared with BASE_REF or, if it
+                was added later, with the commit in which work started on it
   review-gate TASK
                 before merging task TASK (T-NNNN): check the verdict passes and
                 nothing but verification.md and the contract's status changed
@@ -290,9 +291,40 @@ new_tmp() {
   trap "rm -rf '$tmp'" EXIT
 }
 
-# contract_diff BASE_REF: compare contracts at BASE_REF with the working tree.
+# started_at PATH BASE: print the first commit after BASE in which work had
+# started on the contract PATH, that is, its status is past 'ready'.
+started_at() {
+  local commit status
+  git -C "$repo" log --reverse --topo-order --format=%H "$2..HEAD" -- "$1" |
+    while IFS= read -r commit; do
+      git -C "$repo" cat-file blob "$commit:$1" >"$tmp/blob" 2>/dev/null || continue
+      status=$(field "$tmp/blob" status)
+      one_of "$status" "proposed ready" && continue
+      echo "$commit"
+      break
+    done
+}
+
+# compare_contract PATH REF: fail if PATH differs from REF beyond its status.
+compare_contract() {
+  local path=$1 ref=$2 line
+  count=$((count + 1))
+  if [ -L "$repo/$path" ] || [ -L "$repo/${path%/*}" ]; then
+    violation "$path:1" "replaced by a symlink; restore the regular file from $ref"
+  elif [ ! -f "$repo/$path" ]; then
+    violation "$path:1" "deleted or renamed; existing contracts must stay in place"
+  elif has_nul "$repo/$path"; then
+    violation "$path" "contains a NUL byte; contracts must be plain text"
+  else
+    git -C "$repo" cat-file blob "$ref:$path" >"$tmp/blob" || die "cannot read $ref:$path"
+    line=$(status_only_change "$tmp/blob" "$repo/$path")
+    [ -z "$line" ] ||
+      violation "$path:$line" "changed; only the 'status:' line may differ from $ref (ask the executive for scope changes)"
+  fi
+}
+
 contract_diff() {
-  local base=$1 repo path line count=0
+  local base=$1 repo path ref count=0
   violations=0
   repo=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git repository"
   git -C "$repo" rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1 ||
@@ -300,34 +332,33 @@ contract_diff() {
   new_tmp
   git -C "$repo" ls-tree -r -z --name-only "$base" -- work/tasks >"$tmp/paths" ||
     die "cannot list work/tasks at '$base'"
+  # A task's own contract is committed on its branch, so BASE_REF does not have it.
+  git -C "$repo" log --format= --name-only --no-renames --diff-filter=A -z "$base..HEAD" -- work/tasks >"$tmp/added" ||
+    die "cannot list the contracts added since '$base'"
 
   while IFS= read -r -d '' path; do
-    case $path in
-      work/tasks/*/*/contract.md) continue ;;
-      work/tasks/*/contract.md) ;;
-      *) continue ;;
-    esac
-    count=$((count + 1))
-    if [ -L "$repo/$path" ] || [ -L "$repo/${path%/*}" ]; then
-      violation "$path:1" "replaced by a symlink; restore the regular file from $base"
-    elif [ ! -f "$repo/$path" ]; then
-      violation "$path:1" "deleted or renamed; existing contracts must stay in place"
-    elif has_nul "$repo/$path"; then
-      violation "$path" "contains a NUL byte; contracts must be plain text"
-    else
-      git -C "$repo" cat-file blob "$base:$path" >"$tmp/blob" || die "cannot read $base:$path"
-      line=$(status_only_change "$tmp/blob" "$repo/$path")
-      if [ -n "$line" ]; then
-        violation "$path:$line" "changed; only the 'status:' line may differ from $base (ask the executive for scope changes)"
-      fi
-    fi
+    is_contract "$path" && compare_contract "$path" "$base"
   done <"$tmp/paths"
+  while IFS= read -r -d '' path; do
+    is_contract "$path" || continue
+    git -C "$repo" cat-file -e "$base:$path" 2>/dev/null && continue
+    ref=$(started_at "$path" "$base")
+    [ -z "$ref" ] || compare_contract "$path" "$ref"
+  done <"$tmp/added"
 
   if [ "$violations" -gt 0 ]; then
     echo "work-check: $violations contract(s) changed since $base" >&2
     return 1
   fi
   echo "work-check: $count contract(s) unchanged since $base apart from status"
+}
+
+is_contract() {
+  case $1 in
+    work/tasks/*/*/contract.md) return 1 ;;
+    work/tasks/*/contract.md) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 # matches_any PATH "PATTERNS": true if PATH matches one of the space-separated

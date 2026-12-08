@@ -439,6 +439,50 @@ commit
 run contract-diff base
 expect_code 0 "new contract"
 
+# A task's contract is committed on the task's own branch, so BASE_REF does not have it.
+branch_contract=work/tasks/T-0002-b/contract.md
+branch_case() { # branch_case STATUS: the branch adds a contract with STATUS
+  diff_case
+  task T-0002-b T-0002 "$1" reviewer
+  commit
+}
+branch_case in-progress
+edit T-0002-b 's/^status:.*/status: in-review/'
+echo work >code
+commit
+run contract-diff base
+expect_code 0 "branch contract: status-only change"
+expect_out "2 contract(s) unchanged" "branch contract: status-only change"
+edit T-0002-b 's/^title:.*/title: Something easier/'
+commit
+diff_fails "branch contract: changed by its assignee" "$branch_contract:3: changed"
+git checkout -q -b other base
+echo main >main-file
+commit
+git checkout -q -
+git merge -q --no-edit other
+diff_fails "branch contract: changed, then main merged in" "$branch_contract:3: changed"
+edit T-0002-b 's/^title:.*/title: Uncommitted/'
+diff_fails "branch contract: uncommitted change" "$branch_contract:3: changed"
+
+branch_case ready
+edit T-0002-b 's/^title:.*/title: Planned better/'
+commit
+run contract-diff base
+expect_code 0 "branch contract: rewritten before work starts"
+edit T-0002-b 's/^status:.*/status: in-progress/'
+commit
+run contract-diff base
+expect_code 0 "branch contract: started"
+edit T-0002-b 's/^title:.*/title: Something easier/'
+commit
+diff_fails "branch contract: changed after work started" "$branch_contract:3: changed"
+
+branch_case in-progress
+git mv work/tasks/T-0002-b work/tasks/T-0002-c
+commit
+diff_fails "branch contract: renamed" "$branch_contract:1: deleted or renamed"
+
 diff_case
 git rm -qr work/tasks/T-0001-a
 commit
