@@ -28,7 +28,7 @@ Commands:
   contract-diff BASE_REF
                 fail if a contract.md was deleted or changed in any line other
                 than its frontmatter 'status:', compared with BASE_REF or, if it
-                was added later, with every version since work started on it
+                was added later, with the version in which work started on it
                 (in-progress, in-review or done)
   review-gate TASK
                 before merging task TASK (T-NNNN): check the verdict passes and
@@ -292,15 +292,22 @@ new_tmp() {
   trap "rm -rf '$tmp'" EXIT
 }
 
-# started_versions PATH BASE: print every commit after BASE that has the contract PATH
-# with work started on it. --full-history, because a merge can otherwise hide a parent.
+# started_versions PATH BASE: print each commit after BASE in which work on the contract
+# PATH starts: it has a started version, and no ancestor since BASE does. There is one per
+# line of history, so a merge cannot swap the contract, and a reverted mistake is forgiven.
+# --full-history, because git otherwise hides the side of a merge that was not taken.
 started_versions() {
-  local commit status
-  git -C "$repo" log --full-history --format=%H "$2..HEAD" -- "$1" |
+  local commit status start starts=''
+  git -C "$repo" log --full-history --reverse --topo-order --format=%H "$2..HEAD" -- "$1" |
     while IFS= read -r commit; do
       git -C "$repo" cat-file blob "$commit:$1" >"$tmp/blob" 2>/dev/null || continue
       status=$(field "$tmp/blob" status)
-      one_of "$status" "in-progress in-review done" && echo "$commit"
+      one_of "$status" "in-progress in-review done" || continue
+      for start in $starts; do
+        git -C "$repo" merge-base --is-ancestor "$start" "$commit" && continue 2
+      done
+      starts="$starts $commit"
+      echo "$commit"
     done
 }
 
@@ -338,7 +345,7 @@ contract_diff() {
   git -C "$repo" ls-tree -r -z --name-only "$base" -- work/tasks >"$tmp/paths" ||
     die "cannot list work/tasks at '$base'"
   # A task's own contract is committed on its branch, so BASE_REF does not have it.
-  git -C "$repo" log --full-history --format= --name-only --no-renames --diff-filter=A -z "$base..HEAD" -- work/tasks >"$tmp/added" ||
+  git -C "$repo" log -m --full-history --format= --name-only --no-renames --diff-filter=A -z "$base..HEAD" -- work/tasks >"$tmp/added" ||
     die "cannot list the contracts added since '$base'"
 
   while IFS= read -r -d '' path; do

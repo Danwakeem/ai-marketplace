@@ -57,7 +57,7 @@ test('reviewer: may write only verification.md and scratch; may not commit, push
 test('shell rules see through ordinary ways of writing the same command', () => {
   for (const c of [
     'git -C /repo/.worktrees/T-1 push', "git -C 'a dir' push origin x", 'git -c user.name=x commit -m y', 'git --no-pager -C . push', '/usr/bin/git -C . push',
-    'if true; then git push; fi', '{ git push; }', '! git push', 'while true; do git push; done', 'env -i git push', 'timeout 30 git push', 'timeout -k 5 30 git push', "git -c user.name='Jane Doe' commit -m x", 'env -Sscripts/agent-git push origin x', 'echo a\ngit push',
+    'if true; then git push; fi', '{ git push; }', '! git push', 'while true; do git push; done', 'env -i git push', 'env --ignore-environment git push', 'exec -c git push', 'command time -v git push', 'timeout 30 git push', 'timeout -k 5 30 git push', "git -c user.name='Jane Doe' commit -m x", 'env -Sscripts/agent-git push origin x', 'echo a\ngit push',
   ]) assert.equal(call('reviewer', 'Bash', { command: c }).effect, 'deny', c);
   for (const c of ['git -C /repo/.worktrees/T-1 diff', 'if git diff --quiet; then echo same; fi', 'timeout 30 npm test', "rg 'git push' docs"]) assert.equal(call('reviewer', 'Bash', { command: c }).effect, 'allow', c);
 });

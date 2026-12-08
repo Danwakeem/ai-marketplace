@@ -483,6 +483,29 @@ git mv work/tasks/T-0002-b work/tasks/T-0002-c
 commit
 diff_fails "branch contract: renamed" "$branch_contract:1: deleted or renamed"
 
+branch_case in-progress
+edit T-0002-b 's/^title:.*/title: By mistake/'
+commit
+diff_fails "branch contract: changed by mistake" "$branch_contract:3: changed"
+git revert --no-edit HEAD >/dev/null
+run contract-diff base
+expect_code 0 "branch contract: the mistake reverted"
+
+diff_case
+git checkout -q -b other base
+echo main >main-file
+commit
+git checkout -q -
+echo work >code
+commit
+git merge -q --no-commit other
+D=$repo/work/tasks
+task T-0002-b T-0002 in-progress reviewer
+commit
+edit T-0002-b 's/^title:.*/title: Something easier/'
+commit
+diff_fails "branch contract: added in a merge commit, then changed" "$branch_contract:3: changed"
+
 # A merge can take its version of the contract from a side branch, without rewriting history.
 side_case() { # side_case TITLE: 'task' has the started contract, 'side' (checked out) an easier one
   branch_case in-progress
