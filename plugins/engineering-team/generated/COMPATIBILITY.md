@@ -104,7 +104,8 @@ Accepted as prompt-only: Codex: Codex cannot restrict one agent's tools; run the
 | edit `*.engineering-team/*` → deny | native: `edit` permission rule | adapted: guard hook (PreToolUse, onFailure: block) | prompt-only: Codex agents inherit the parent sandbox; no per-agent rules |
 | edit `*docs/decisions/*` → deny | native: `edit` permission rule | adapted: guard hook (PreToolUse, onFailure: block) | prompt-only: Codex agents inherit the parent sandbox; no per-agent rules |
 | edit `*docs/architecture/decisions/*` → deny | native: `edit` permission rule | adapted: guard hook (PreToolUse, onFailure: block) | prompt-only: Codex agents inherit the parent sandbox; no per-agent rules |
-| edit `*adr/*` → deny | native: `edit` permission rule | adapted: guard hook (PreToolUse, onFailure: block) | prompt-only: Codex agents inherit the parent sandbox; no per-agent rules |
+| edit `adr/*` → deny | native: `edit` permission rule | adapted: guard hook (PreToolUse, onFailure: block) | prompt-only: Codex agents inherit the parent sandbox; no per-agent rules |
+| edit `*/adr/*` → deny | native: `edit` permission rule | adapted: guard hook (PreToolUse, onFailure: block) | prompt-only: Codex agents inherit the parent sandbox; no per-agent rules |
 | edit `*work/tasks/*/verification.md` → deny | native: `edit` permission rule | adapted: guard hook (PreToolUse, onFailure: block) | prompt-only: Codex agents inherit the parent sandbox; no per-agent rules |
 | edit `*work/LOG.md` → deny | native: `edit` permission rule | adapted: guard hook (PreToolUse, onFailure: block) | prompt-only: Codex agents inherit the parent sandbox; no per-agent rules |
 | edit `*work/HANDOFF.md` → deny | native: `edit` permission rule | adapted: guard hook (PreToolUse, onFailure: block) | prompt-only: Codex agents inherit the parent sandbox; no per-agent rules |

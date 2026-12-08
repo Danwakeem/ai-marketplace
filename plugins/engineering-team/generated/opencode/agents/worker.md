@@ -42,7 +42,10 @@ permissions:
     resource: "*docs/architecture/decisions/*"
     effect: deny
   - action: edit
-    resource: "*adr/*"
+    resource: "adr/*"
+    effect: deny
+  - action: edit
+    resource: "*/adr/*"
     effect: deny
   - action: edit
     resource: "*work/tasks/*/verification.md"
@@ -116,7 +119,8 @@ Use `git_cmd` and `gh_cmd` from `.engineering-team/config` for every commit, pus
   - edit `*.engineering-team/*`: deny
   - edit `*docs/decisions/*`: deny
   - edit `*docs/architecture/decisions/*`: deny
-  - edit `*adr/*`: deny
+  - edit `adr/*`: deny
+  - edit `*/adr/*`: deny
   - edit `*work/tasks/*/verification.md`: deny
   - edit `*work/LOG.md`: deny
   - edit `*work/HANDOFF.md`: deny
