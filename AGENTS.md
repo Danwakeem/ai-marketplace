@@ -45,7 +45,7 @@ The animation studio's project tooling (`plugins/animation-studio/skills/animati
 ## Conventions
 
 - Run `scripts/check` before opening a PR; CI runs the same script.
-- Keep the name, description and version in step across both plugin manifests and the marketplace entries (checked by `tests/repo.test.ts`).
+- Keep the name, description and version in step across both plugin manifests and `.claude-plugin/marketplace.json`; `.agents/plugins/marketplace.json` holds only the name (checked by `tests/repo.test.ts`).
 - Nothing project-specific in shipped files: no stacks, model ids, repository names, identities or machine paths (checked by the leak scan).
 - Scripts use only Node built-ins (TypeScript via type stripping) or bash with POSIX tools; shell tooling shipped to projects must also run on bash 3.2.
 - Never commit keys, tokens or other credentials.
