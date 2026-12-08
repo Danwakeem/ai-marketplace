@@ -699,8 +699,9 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     let selections: Selection[];
     try {
       const explicit = o.config ? loadModels(o.config, team).models : null;
-      for (const h of harnesses) if (explicit) choices[h] = { ...choices[h], models: { ...(o.agents ? choices[h]?.models : {}), ...explicit[h] } };
-      const fallback = harnesses.every((h) => choices[h]?.models) ? {} : loadModels(defaultConfig(o.scope, o.project, env, plugin), team).models;
+      const needsDefault = explicit && !o.agents ? false : harnesses.some((h) => !choices[h]?.models);
+      const fallback = needsDefault ? loadModels(defaultConfig(o.scope, o.project, env, plugin), team).models : {};
+      for (const h of harnesses) if (explicit) choices[h] = { ...choices[h], models: { ...(o.agents ? choices[h]?.models ?? fallback[h] : {}), ...explicit[h] } };
       selections = harnesses.map((h) => ({
         harness: h,
         ...(o.command === 'update' ? recordedSelection(manifest, h, team) : { agents: o.agents, wants: (c: ComponentName) => !o.components || o.components.includes(c) }),
@@ -709,9 +710,8 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     } catch (e) {
       return { code: 2, out: [(e as Error).message] };
     }
-    if (o.command === 'install') {
-      for (const h of harnesses) choices[h] = { ...choices[h], whole: [...new Set([...wholeComponents(manifest, h, team), ...(o.agents ? [] : o.components ?? COMPONENTS)])] };
-    }
+    const added = o.command === 'update' || o.agents ? [] : o.components ?? COMPONENTS;
+    for (const h of harnesses) choices[h] = { ...choices[h], whole: [...new Set([...wholeComponents(manifest, h, team), ...added])] };
     let d;
     try {
       d = desired(team, o, selections, env, pluginDir);
@@ -738,6 +738,10 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     return { code: conflicts.length ? 1 : 0, out };
   }
   apply(o, steps.filter((s) => s.action !== 'conflict'), manifest, env);
+  for (const { file } of conflicts) {
+    const kept = file && !manifest.entries.some((e) => e.path === key(o, file.abs));
+    if (kept) choices[file.harness] = { ...choices[file.harness], whole: choices[file.harness]!.whole!.filter((c) => c !== file.component) };
+  }
   manifest.choices = choices;
   if (manifest.entries.length || existsSync(mpath)) writeManifest(mpath, manifest);
   const changed = steps.filter((s) => ['create', 'update', 'remove'].includes(s.action)).length;
