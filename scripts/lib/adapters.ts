@@ -225,10 +225,10 @@ export interface GuardPolicy {
   agents: Record<string, { delegates: string[]; ask_user: boolean; rules: { action: string; resource: string; effect: string }[] }>;
 }
 
-export function guardPolicy(team: Team, only?: string[]): GuardPolicy {
+// The whole team, whatever is being installed: agents installed in separate runs share this file.
+export function guardPolicy(team: Team): GuardPolicy {
   const agents: GuardPolicy['agents'] = {};
   for (const a of team.agents) {
-    if (only && !only.includes(a.id)) continue;
     agents[localName(team, a.id, 'claude')] = {
       delegates: a.delegates_to.map((d) => localName(team, d, 'claude')),
       ask_user: a.ask_user,
@@ -285,7 +285,7 @@ function renderClaude(team: Team, ctx: RenderContext): OutputFile[] {
     body += '\n$ARGUMENTS\n';
     files.push({ path: `commands/${name}.md`, content: frontmatter(HEADER(c.file), fm) + '\n' + body, component: 'command', id: c.id });
   }
-  const policy = guardPolicy(team, ctx.only);
+  const policy = guardPolicy(team);
   files.push({ path: plugin ? 'hooks/policies.json' : `${team.config.plugin}/policies.json`, content: JSON.stringify(policy, null, 2) + '\n', component: 'guard', id: 'policies' });
   if (plugin) {
     const hooks = {

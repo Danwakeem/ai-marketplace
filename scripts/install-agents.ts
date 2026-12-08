@@ -13,15 +13,17 @@
 
 import { createHash } from 'node:crypto';
 import {
-  accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync,
-  statSync, unlinkSync, writeFileSync,
+  accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync,
+  rmdirSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { HARNESSES, loadTeam, loadTeamConfig, type Harness, type Team } from './lib/definitions.ts';
 import { EnforcementError, render } from './lib/adapters.ts';
+import { isMain } from './lib/cli.ts';
 
-const HERE = dirname(new URL(import.meta.url).pathname);
+const HERE = dirname(fileURLToPath(import.meta.url));
 export const PLUGINS_ROOT = join(HERE, '..', 'plugins');
 export const PLUGIN_DIR = join(PLUGINS_ROOT, 'engineering-team');
 const COMPONENTS = ['agents', 'commands', 'skills', 'guard', 'profiles'] as const;
@@ -29,6 +31,7 @@ type ComponentName = (typeof COMPONENTS)[number];
 type Scope = 'global' | 'project';
 
 export class UsageError extends Error {}
+class ManifestError extends Error {}
 
 interface Env {
   [key: string]: string | undefined;
@@ -56,9 +59,23 @@ export interface ManifestEntry {
   sha256: string;
 }
 
+// What update needs to repeat an installation and cannot read back from the entries.
+interface Choices {
+  whole?: ComponentName[]; // installed for the whole team, so update adds new members
+  models?: Record<string, string>; // from an explicit --config
+}
+
 interface Manifest {
   version: 1;
   entries: ManifestEntry[];
+  choices?: Partial<Record<Harness, Choices>>;
+}
+
+interface Selection {
+  harness: Harness;
+  agents: string[] | null; // null: the whole team
+  wants: (component: ComponentName, id?: string) => boolean;
+  models: Record<string, string>;
 }
 
 interface Desired {
@@ -82,9 +99,9 @@ function home(env: Env): string {
 
 export function harnessRoot(h: Harness, scope: Scope, project: string, env: Env): string {
   if (scope === 'project') return join(project, { opencode: '.opencode', claude: '.claude', codex: '.codex' }[h]);
-  if (h === 'opencode') return join(env.XDG_CONFIG_HOME || join(home(env), '.config'), 'opencode');
-  if (h === 'claude') return env.CLAUDE_CONFIG_DIR || join(home(env), '.claude');
-  return env.CODEX_HOME || join(home(env), '.codex');
+  if (h === 'opencode') return resolve(env.XDG_CONFIG_HOME || join(home(env), '.config'), 'opencode');
+  if (h === 'claude') return resolve(env.CLAUDE_CONFIG_DIR || join(home(env), '.claude'));
+  return resolve(env.CODEX_HOME || join(home(env), '.codex'));
 }
 
 // Codex reads skills from .agents/skills (project) and ~/.agents/skills (user), not from ~/.codex.
@@ -135,6 +152,8 @@ export function detect(env: Env): { harness: Harness; binary: string | null; con
 
 // --- models config ---------------------------------------------------------
 
+const MODEL_ID = /^[A-Za-z0-9._:/@#+-]+$/;
+
 export interface ModelsConfig {
   models: Partial<Record<Harness, Record<string, string>>>;
 }
@@ -160,7 +179,7 @@ export function loadModels(path: string | null, team: Team): ModelsConfig {
       else {
         for (const [a, v] of Object.entries(m as object)) {
           if (!ids.includes(a)) errs.push(`models.${h}.${a}: unknown agent (expected ${ids.join(', ')})`);
-          else if (typeof v !== 'string' || !/^[A-Za-z0-9._:/@#+-]+$/.test(v)) errs.push(`models.${h}.${a}: must be a model id without spaces or quotes`);
+          else if (typeof v !== 'string' || !MODEL_ID.test(v)) errs.push(`models.${h}.${a}: must be a model id without spaces or quotes`);
         }
       }
     }
@@ -209,18 +228,17 @@ function walk(dir: string): string[] {
   });
 }
 
-export function desired(team: Team, opts: Options, harnesses: Harness[], models: ModelsConfig, env: Env, pluginDir = PLUGIN_DIR): { files: Desired[]; notes: string[] } {
+export function desired(team: Team, opts: Options, selections: Selection[], env: Env, pluginDir = PLUGIN_DIR): { files: Desired[]; notes: string[] } {
   const files: Desired[] = [];
   const notes: string[] = [];
-  const want = (c: ComponentName) => !opts.components || opts.components.includes(c);
   const errors: string[] = [];
-  for (const h of harnesses) {
+  for (const { harness: h, agents, wants, models } of selections) {
     const root = harnessRoot(h, opts.scope, opts.project, env);
     const plugin = team.config.plugin;
     const guardDir = opts.scope === 'project' ? `\${CLAUDE_PROJECT_DIR}/.claude/${plugin}` : join(root, plugin);
     let rendered;
     try {
-      rendered = render(team, { harness: h, variant: 'standalone', models: models.models[h] ?? {}, guardDir, only: opts.agents ?? undefined });
+      rendered = render(team, { harness: h, variant: 'standalone', models, guardDir, only: agents ?? undefined });
     } catch (e) {
       if (e instanceof EnforcementError) {
         errors.push(e.message);
@@ -230,22 +248,22 @@ export function desired(team: Team, opts: Options, harnesses: Harness[], models:
     }
     for (const f of rendered.files) {
       const comp: ComponentName = f.component === 'agent' ? 'agents' : f.component === 'command' ? 'commands' : f.component === 'guard' ? 'guard' : 'profiles';
-      if (!want(comp)) continue;
+      if (!wants(comp, f.id)) continue;
       if (comp === 'profiles' && opts.scope === 'project') {
         notes.push(`codex: profiles are global only (~/.codex/<name>.config.toml); skipped ${f.path} at project scope`);
         continue;
       }
       files.push({ harness: h, component: comp, id: f.id, abs: join(root, f.path), content: Buffer.from(f.content), mode: 0o644 });
     }
-    if (h === 'claude' && want('guard')) {
+    if (h === 'claude' && wants('guard')) {
       for (const g of ['guard.sh', 'guard.mjs']) {
         files.push({ harness: h, component: 'guard', id: g, abs: join(root, plugin, g), content: readFileSync(join(pluginDir, 'hooks', g)), mode: 0o755 });
       }
     }
-    if (h === 'claude' && !want('guard') && want('agents')) {
+    if (h === 'claude' && !wants('guard') && wants('agents')) {
       errors.push('claude: agents need the guard component (their file and command rules are enforced by it); refusing to install agents without it');
     }
-    if (want('skills')) {
+    if (wants('skills')) {
       const skills = readdirSync(join(pluginDir, 'skills')).sort();
       for (const s of skills) {
         const base = join(pluginDir, 'skills', s);
@@ -264,16 +282,58 @@ export function desired(team: Team, opts: Options, harnesses: Harness[], models:
     if (prev && !prev.content.equals(f.content)) throw new Error(`two different files want ${f.abs}`);
     if (!prev) seen.set(f.abs, f);
   }
+  const byFile = new Map<string, Desired>();
+  for (const f of seen.values()) {
+    const other = byFile.get(physical(f.abs));
+    if (other && !other.content.equals(f.content)) throw new EnforcementError(`${other.harness} and ${f.harness} share ${physical(f.abs)} through a symlink, and need two different files there`);
+    byFile.set(physical(f.abs), f);
+  }
   return { files: [...seen.values()], notes };
 }
 
 // --- manifest --------------------------------------------------------------
 
-function readManifest(path: string): Manifest {
+// A project's manifest arrives through git, so it is checked like any other input: its paths
+// decide what uninstall deletes.
+function readManifest(path: string, opts: Options): Manifest {
   if (!existsSync(path)) return { version: 1, entries: [] };
-  const m = JSON.parse(readFileSync(path, 'utf8')) as Manifest;
-  if (m.version !== 1 || !Array.isArray(m.entries)) throw new Error(`${path}: unrecognized manifest`);
+  const bad = (why: string) => new ManifestError(`${path}: ${why}. Restore the file, or delete it and run install, which adopts unchanged files.`);
+  let m: Manifest;
+  try {
+    m = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (e) {
+    throw bad(`not valid JSON (${(e as Error).message})`);
+  }
+  if (m?.version !== 1 || !Array.isArray(m.entries)) throw bad('unrecognized manifest');
+  for (const e of m.entries) {
+    if (!HARNESSES.includes(e?.harness) || !COMPONENTS.includes(e.component) || [e.id, e.path, e.sha256].some((v) => typeof v !== 'string')) throw bad(`invalid entry ${JSON.stringify(e)}`);
+    if (opts.scope === 'global' ? !isAbsolute(e.path) : !inside(opts.project, resolve(opts.project, e.path)) || isAbsolute(e.path)) throw bad(`'${e.path}' is outside the ${opts.scope} scope`);
+  }
+  for (const c of Object.values(m.choices ?? {})) {
+    if (c?.whole !== undefined && (!Array.isArray(c.whole) || c.whole.some((x) => !COMPONENTS.includes(x)))) throw bad(`invalid choice ${JSON.stringify(c.whole)}`);
+    for (const v of Object.values(c?.models ?? {})) if (typeof v !== 'string' || !MODEL_ID.test(v)) throw bad(`invalid model ${JSON.stringify(v)}`);
+  }
   return m;
+}
+
+// Older manifests do not record 'whole': there, a complete set of agents counts as the whole team.
+function wholeComponents(manifest: Manifest, h: Harness, team: Team): ComponentName[] {
+  const recorded = manifest.choices?.[h]?.whole;
+  if (recorded) return recorded;
+  const entries = manifest.entries.filter((e) => e.harness === h);
+  const agents = new Set(entries.filter((e) => e.component === 'agents' || e.component === 'profiles').map((e) => e.id));
+  return team.agents.every((a) => agents.has(a.id)) ? [...new Set(entries.map((e) => e.component))] : [];
+}
+
+function recordedSelection(manifest: Manifest, h: Harness, team: Team): Pick<Selection, 'agents' | 'wants'> {
+  const entries = manifest.entries.filter((e) => e.harness === h);
+  const whole = wholeComponents(manifest, h, team);
+  const perAgent = (c: ComponentName) => c === 'agents' || c === 'profiles' || c === 'commands';
+  const commandAgents = team.commands.filter((c) => entries.some((e) => e.component === 'commands' && e.id === c.id)).map((c) => c.agent);
+  return {
+    agents: whole.some(perAgent) ? null : [...new Set([...entries.filter((e) => e.component === 'agents' || e.component === 'profiles').map((e) => e.id), ...commandAgents])],
+    wants: (component, id) => whole.includes(component) || entries.some((e) => e.component === component && (id === undefined || !perAgent(component) || e.id === id)),
+  };
 }
 
 function writeManifest(path: string, m: Manifest) {
@@ -287,10 +347,7 @@ function writeManifest(path: string, m: Manifest) {
 }
 
 function key(opts: Options, abs: string): string {
-  if (opts.scope === 'global') return abs;
-  const rel = relative(opts.project, abs);
-  if (rel.startsWith('..') || isAbsolute(rel)) throw new Error(`refusing to manage ${abs}: outside the project ${opts.project}`);
-  return rel.split(sep).join('/');
+  return opts.scope === 'global' ? abs : relative(opts.project, abs).split(sep).join('/');
 }
 
 function absOf(opts: Options, p: string): string {
@@ -299,7 +356,8 @@ function absOf(opts: Options, p: string): string {
 
 // --- planning --------------------------------------------------------------
 
-export type Action = 'create' | 'update' | 'unchanged' | 'adopt' | 'remove' | 'conflict' | 'keep';
+// release: stop managing a file without deleting it.
+export type Action = 'create' | 'update' | 'unchanged' | 'adopt' | 'remove' | 'release' | 'conflict';
 
 export interface Step {
   action: Action;
@@ -309,7 +367,26 @@ export interface Step {
   entry?: ManifestEntry;
 }
 
-function fileState(abs: string): 'missing' | 'file' | 'other' {
+function inside(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+// The path with every symlinked directory resolved, whether or not the file exists yet.
+function physical(abs: string): string {
+  const parent = dirname(abs);
+  if (parent === abs) return abs;
+  return join(existsSync(parent) ? realpathSync(parent) : physical(parent), basename(abs));
+}
+
+type FileState = 'missing' | 'file' | 'other' | 'outside';
+const UNMANAGEABLE: Partial<Record<FileState, string>> = {
+  other: 'not a regular file (a symlink or directory); left alone',
+  outside: 'a symlinked directory leads outside the project; left alone',
+};
+
+function fileState(opts: Options, abs: string): FileState {
+  if (opts.scope === 'project' && !inside(realpathSync(opts.project), physical(abs))) return 'outside';
   try {
     const st = lstatSync(abs);
     return st.isFile() ? 'file' : 'other';
@@ -324,46 +401,55 @@ export function planInstall(opts: Options, files: Desired[], manifest: Manifest,
   for (const f of files) {
     const k = key(opts, f.abs);
     const entry = byPath.get(k);
-    const state = fileState(f.abs);
+    const state = fileState(opts, f.abs);
     const want = sha256(f.content);
     if (state === 'missing') {
       steps.push({ action: 'create', abs: f.abs, file: f });
-    } else if (state === 'other') {
-      steps.push({ action: 'conflict', abs: f.abs, note: 'not a regular file (a symlink or directory); left alone' });
+    } else if (state !== 'file') {
+      steps.push({ action: 'conflict', abs: f.abs, file: f, note: UNMANAGEABLE[state] });
     } else {
       const have = sha256(readFileSync(f.abs));
       if (!entry) {
         if (have === want) steps.push({ action: 'adopt', abs: f.abs, file: f });
-        else steps.push({ action: 'conflict', abs: f.abs, note: 'exists and is not managed by this installer (installed by npx skills, a plugin or by hand?); move it away to install here' });
+        else steps.push({ action: 'conflict', abs: f.abs, file: f, note: 'exists and is not managed by this installer (installed by npx skills, a plugin or by hand?); move it away to install here' });
       } else if (have === want) {
         steps.push({ action: 'unchanged', abs: f.abs, file: f });
       } else if (have === entry.sha256 || opts.force) {
         steps.push({ action: 'update', abs: f.abs, file: f, note: have === entry.sha256 ? undefined : 'overwriting local changes (--force)' });
       } else {
-        steps.push({ action: 'conflict', abs: f.abs, note: 'changed since it was installed; rerun with --force to overwrite, or keep your version' });
+        steps.push({ action: 'conflict', abs: f.abs, file: f, note: 'changed since it was installed; rerun with --force to overwrite, or keep your version' });
       }
     }
   }
   if (retireFor) {
     const wanted = new Set(files.map((f) => key(opts, f.abs)));
-    for (const e of manifest.entries) {
-      if (!retireFor.includes(e.harness) || wanted.has(e.path)) continue;
-      steps.push(...planRemove(opts, [e]));
-    }
+    steps.push(...planRemove(opts, manifest.entries.filter((e) => retireFor.includes(e.harness) && !wanted.has(e.path)), manifest));
   }
   return steps;
 }
 
-export function planRemove(opts: Options, entries: ManifestEntry[]): Step[] {
+export function planRemove(opts: Options, entries: ManifestEntry[], manifest: Manifest): Step[] {
+  const leaving = new Set(entries);
+  const stillUsed = new Set(manifest.entries.filter((e) => !leaving.has(e)).map((e) => physical(absOf(opts, e.path))));
   return entries.map((e) => {
     const abs = absOf(opts, e.path);
-    const state = fileState(abs);
+    const state = fileState(opts, abs);
     if (state === 'missing') return { action: 'remove', abs, entry: e, note: 'already gone' };
-    if (state === 'other') return { action: 'conflict', abs, entry: e, note: 'no longer a regular file; left alone' };
+    if (state !== 'file') return { action: 'conflict', abs, entry: e, note: UNMANAGEABLE[state] };
+    if (stillUsed.has(physical(abs))) return { action: 'release', abs, entry: e, note: 'another installed harness uses this file through a symlink' };
     const have = sha256(readFileSync(abs));
     if (have === e.sha256 || opts.force) return { action: 'remove', abs, entry: e };
     return { action: 'conflict', abs, entry: e, note: 'changed since it was installed; left alone (rerun with --force to delete it)' };
   });
+}
+
+const isClaude = (component: ComponentName) => (x?: { harness: Harness; component: ComponentName }) => x?.harness === 'claude' && x.component === component;
+
+// Claude Code agents are only restricted by the guard, so it stays as long as any of them does.
+function keepGuardForRemainingAgents(steps: Step[], manifest: Manifest): Step[] {
+  const gone = new Set(steps.filter((s) => s.action === 'remove' || s.action === 'release').map((s) => s.entry));
+  if (!manifest.entries.some((e) => isClaude('agents')(e) && !gone.has(e))) return steps;
+  return steps.map((s) => (isClaude('guard')(s.entry) ? { ...s, action: 'conflict', note: 'installed agents need the guard; uninstall them first' } : s));
 }
 
 // --- applying --------------------------------------------------------------
@@ -407,8 +493,9 @@ export function apply(opts: Options, steps: Step[], manifest: Manifest, env: Env
       const k = key(opts, s.abs);
       byPath.set(k, { harness: s.file.harness, component: s.file.component, id: s.file.id, path: k, sha256: sha256(s.file.content) });
     }
+    if (s.action === 'release') byPath.delete(s.entry!.path);
     if (s.action === 'remove' && s.entry) {
-      if (fileState(s.abs) === 'file') unlinkSync(s.abs);
+      if (fileState(opts, s.abs) === 'file') unlinkSync(s.abs);
       byPath.delete(s.entry.path);
       pruneDirs(s.abs, stops);
     }
@@ -425,8 +512,8 @@ Manages one team per run: --plugin engineering-team (default) or animation-studi
 Commands:
   detect      show which harnesses are installed
   install     install the team (idempotent; also updates what it installed before)
-  update      re-render everything this installer manages in the scope, and remove
-              managed files that are no longer generated
+  update      repeat each harness's installation with the current definitions, and remove
+              managed files that are no longer generated (takes no --agents or --components)
   list        list managed files and whether they were changed locally
   uninstall   delete managed files that were not changed locally
 
@@ -437,13 +524,14 @@ Options:
   --project DIR       project root for --scope project (default: the current git repository)
   --agents A[,A]      only these agents (default: all; commands follow their agent)
   --components C[,C]  agents, commands, skills, guard, profiles (default: all that apply)
-  --config FILE       models per harness and agent (JSON; see README). Default:
-                      ~/.config/<plugin>/config.json (global) or
-                      <project>/.<plugin>/models.json (project), if present
+  --config FILE       models per harness and agent (JSON; see README), remembered until
+                      the next --config. Default: ~/.config/<plugin>/config.json (global)
+                      or <project>/.<plugin>/models.json (project), if present
   --dry-run           print the plan; change nothing
   --force             overwrite or delete managed files changed since installation
                       (never files the installer does not manage)
-  --skip-conflicts    apply everything else when some files conflict
+  --skip-conflicts    apply everything else when some files conflict (never without the
+                      Claude Code guard)
 
 Exit codes: 0 ok, 1 conflicts or enforcement errors (nothing written unless
 --skip-conflicts), 2 usage error`;
@@ -493,6 +581,7 @@ export function parseArgs(argv: string[], cwd: string): Options {
     } else if (a === '--config') o.config = value(i++);
     else throw new UsageError(`unknown option '${a}'`);
   }
+  if (o.command === 'update' && (o.agents || o.components)) throw new UsageError('update repeats what was installed: use install or uninstall to change the selection');
   if (project && o.scope !== 'project') throw new UsageError('--project needs --scope project');
   if (o.scope === 'project') {
     let root = project ? resolve(cwd, project) : '';
@@ -545,7 +634,13 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     return { code: 0, out };
   }
   const mpath = manifestPath(o.scope, o.project, env, plugin);
-  const manifest = readManifest(mpath);
+  let manifest: Manifest;
+  try {
+    manifest = readManifest(mpath, o);
+  } catch (e) {
+    if (e instanceof ManifestError) return { code: 1, out: [e.message] };
+    throw e;
+  }
   let harnesses: Harness[];
   if (o.harnesses === 'all') harnesses = [...HARNESSES];
   else if (o.harnesses === 'auto') {
@@ -558,65 +653,84 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     if (!entries.length) out.push(`nothing installed (${mpath})`);
     for (const e of entries) {
       const abs = absOf(o, e.path);
-      const st = fileState(abs);
-      const state = st === 'missing' ? 'missing' : st === 'other' ? 'not a file' : sha256(readFileSync(abs)) === e.sha256 ? 'ok' : 'modified';
+      const st = fileState(o, abs);
+      const state = st === 'missing' ? 'missing' : st !== 'file' ? 'not a file' : sha256(readFileSync(abs)) === e.sha256 ? 'ok' : 'modified';
       out.push(`${state.padEnd(10)} ${e.harness.padEnd(9)} ${e.component.padEnd(9)} ${e.id.padEnd(24)} ${abs}`);
     }
     return { code: 0, out };
   }
 
-  let steps: Step[];
-  const notes: string[] = [];
-  if (o.command === 'uninstall') {
-    let entries = manifest.entries.filter((e) => harnesses.includes(e.harness));
-    if (o.components) entries = entries.filter((e) => o.components!.includes(e.component));
-    if (o.agents) entries = entries.filter((e) => o.agents!.includes(e.id));
-    steps = planRemove(o, entries);
-  } else {
-    let team: Team;
+  let team: Team = { agents: [], commands: [], config: loadTeamConfig(pluginDir) };
+  if (o.command !== 'uninstall' || o.agents) {
     try {
       team = loadTeam(pluginDir);
     } catch (e) {
       return { code: 1, out: [(e as Error).message] };
     }
+  }
+  if (o.agents) {
+    const known = new Set([...team.agents.map((a) => a.id), ...manifest.entries.filter((e) => e.component === 'agents').map((e) => e.id)]);
+    const bad = o.agents.filter((a) => !known.has(a));
+    if (bad.length) return { code: 2, out: [`unknown agent(s): ${bad.join(', ')} (expected ${[...known].join(', ')})`] };
+  }
+  let steps: Step[];
+  const notes: string[] = [];
+  const choices: NonNullable<Manifest['choices']> = { ...manifest.choices };
+  if (o.command === 'uninstall') {
+    let entries = manifest.entries.filter((e) => harnesses.includes(e.harness));
+    if (o.components) entries = entries.filter((e) => o.components!.includes(e.component));
     if (o.agents) {
-      const ids = team.agents.map((a) => a.id);
-      const bad = o.agents.filter((a) => !ids.includes(a));
-      if (bad.length) return { code: 2, out: [`unknown agent(s): ${bad.join(', ')} (expected ${ids.join(', ')})`] };
+      const commands = team.commands.filter((c) => o.agents!.includes(c.agent)).map((c) => c.id);
+      entries = entries.filter((e) => (e.component === 'commands' ? commands : o.agents!).includes(e.id));
     }
-    let models: ModelsConfig;
+    steps = keepGuardForRemainingAgents(planRemove(o, entries, manifest), manifest);
+    for (const h of harnesses) {
+      if (!o.agents && !o.components) delete choices[h];
+      else if (choices[h]?.whole) {
+        const left = entries.filter((e) => e.harness === h).map((e) => e.component);
+        choices[h] = { ...choices[h], whole: choices[h].whole.filter((c) => !left.includes(c) && !o.components?.includes(c)) };
+      }
+    }
+  } else {
+    if (o.command === 'update') {
+      harnesses = harnesses.filter((h) => manifest.entries.some((e) => e.harness === h));
+      if (!harnesses.length) return { code: 0, out: [`nothing installed to update (${mpath})`] };
+    }
+    let selections: Selection[];
     try {
-      models = loadModels(o.config ?? defaultConfig(o.scope, o.project, env, plugin), team);
+      const explicit = o.config ? loadModels(o.config, team).models : null;
+      const needsDefault = explicit && !o.agents ? false : harnesses.some((h) => !choices[h]?.models);
+      const fallback = needsDefault ? loadModels(defaultConfig(o.scope, o.project, env, plugin), team).models : {};
+      for (const h of harnesses) if (explicit) choices[h] = { ...choices[h], models: { ...(o.agents ? choices[h]?.models ?? fallback[h] : {}), ...explicit[h] } };
+      selections = harnesses.map((h) => ({
+        harness: h,
+        ...(o.command === 'update' ? recordedSelection(manifest, h, team) : { agents: o.agents, wants: (c: ComponentName) => !o.components || o.components.includes(c) }),
+        models: choices[h]?.models ?? fallback[h] ?? {},
+      }));
     } catch (e) {
       return { code: 2, out: [(e as Error).message] };
     }
-    if (o.command === 'update') {
-      // Re-render exactly what was installed: the harnesses, agents and components in the manifest.
-      const recorded = manifest.entries.filter((e) => harnesses.includes(e.harness));
-      if (!recorded.length) return { code: 0, out: [`nothing installed to update (${mpath})`] };
-      harnesses = HARNESSES.filter((h) => recorded.some((e) => e.harness === h));
-      const agentIds = team.agents.map((a) => a.id);
-      const recAgents = [...new Set(recorded.filter((e) => e.component === 'agents' || e.component === 'profiles').map((e) => e.id))].filter((a) => agentIds.includes(a));
-      if (!o.agents && recAgents.length) o.agents = recAgents.length === agentIds.length ? null : recAgents;
-      if (!o.components) o.components = [...new Set(recorded.map((e) => e.component))];
-    }
+    const added = o.command === 'update' || o.agents ? [] : o.components ?? COMPONENTS;
+    for (const h of harnesses) choices[h] = { ...choices[h], whole: [...new Set([...wholeComponents(manifest, h, team), ...added])] };
     let d;
     try {
-      d = desired(team, o, harnesses, models, env, pluginDir);
+      d = desired(team, o, selections, env, pluginDir);
     } catch (e) {
       if (e instanceof EnforcementError) return { code: 1, out: ['refusing to install: required restrictions cannot be enforced', e.message] };
       throw e;
     }
     notes.push(...d.notes);
-    for (const h of harnesses) notes.push(...independenceWarnings(team, h, models.models[h] ?? {}, o.agents).map((w) => `warning: ${w}`));
+    for (const s of selections) notes.push(...independenceWarnings(team, s.harness, s.models, s.agents).map((w) => `warning: ${w}`));
     steps = planInstall(o, d.files, manifest, o.command === 'update' ? harnesses : null);
   }
 
   const conflicts = steps.filter((s) => s.action === 'conflict');
   for (const s of steps) out.push(`${s.action.padEnd(9)} ${s.abs}${s.note ? `  (${s.note})` : ''}`);
+  const guardConflict = o.command !== 'uninstall' && conflicts.some((s) => isClaude('guard')(s.file));
+  if (guardConflict) notes.push('claude: its agents are only restricted by the guard, so nothing is installed without it');
   out.push(...notes);
-  if (conflicts.length && !o.skipConflicts) {
-    out.push(`${conflicts.length} conflict(s): nothing was changed${o.dryRun ? ' (dry run)' : ''}. Resolve them, or rerun with --skip-conflicts to apply the rest.`);
+  if (conflicts.length && (!o.skipConflicts || guardConflict)) {
+    out.push(`${conflicts.length} conflict(s): nothing was changed${o.dryRun ? ' (dry run)' : ''}. Resolve them${guardConflict ? '' : ', or rerun with --skip-conflicts to apply the rest'}.`);
     return { code: 1, out };
   }
   if (o.dryRun) {
@@ -624,13 +738,18 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     return { code: conflicts.length ? 1 : 0, out };
   }
   apply(o, steps.filter((s) => s.action !== 'conflict'), manifest, env);
+  for (const { file } of conflicts) {
+    const kept = file && !manifest.entries.some((e) => e.path === key(o, file.abs));
+    if (kept) choices[file.harness] = { ...choices[file.harness], whole: choices[file.harness]!.whole!.filter((c) => c !== file.component) };
+  }
+  manifest.choices = choices;
   if (manifest.entries.length || existsSync(mpath)) writeManifest(mpath, manifest);
   const changed = steps.filter((s) => ['create', 'update', 'remove'].includes(s.action)).length;
   out.push(`${changed} change(s); manifest: ${mpath}`);
   return { code: conflicts.length ? 1 : 0, out };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
+if (isMain(import.meta.url)) {
   const r = run(process.argv.slice(2), process.env, process.cwd());
   const text = r.out.join('\n');
   if (text) (r.code === 0 ? console.log : console.error)(text);

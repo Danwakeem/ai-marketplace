@@ -82,6 +82,21 @@ permissions:
   - action: shell
     resource: "git reset*"
     effect: deny
+  - action: shell
+    resource: "git clean*"
+    effect: deny
+  - action: shell
+    resource: "git stash*"
+    effect: deny
+  - action: shell
+    resource: "git merge *"
+    effect: deny
+  - action: shell
+    resource: "git rebase*"
+    effect: deny
+  - action: shell
+    resource: "git switch*"
+    effect: deny
   - action: edit
     resource: "*production/approvals/*"
     effect: deny
@@ -156,18 +171,6 @@ permissions:
     effect: deny
   - action: shell
     resource: "printenv*"
-    effect: deny
-  - action: shell
-    resource: "git push --force*"
-    effect: deny
-  - action: shell
-    resource: "git push -f*"
-    effect: deny
-  - action: shell
-    resource: "git push * --force*"
-    effect: deny
-  - action: shell
-    resource: "git push * -f*"
     effect: deny
 harness:
   opencode:

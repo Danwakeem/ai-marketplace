@@ -36,19 +36,22 @@ permissions:
     resource: "*"
     effect: deny
   - action: shell
-    resource: "gh pr merge * --admin*"
+    resource: "gh pr merge *--admin*"
     effect: deny
   - action: shell
-    resource: "*agent-gh pr merge * --admin*"
+    resource: "*agent-gh pr merge *--admin*"
     effect: deny
   - action: shell
-    resource: "git push * --force*"
+    resource: "git push *--force*"
     effect: deny
   - action: shell
     resource: "git push -f*"
     effect: deny
   - action: shell
-    resource: "git push --force*"
+    resource: "git push * -f*"
+    effect: deny
+  - action: shell
+    resource: "git push * +*"
     effect: deny
 ---
 
@@ -82,11 +85,12 @@ You are the architecture and research agent. You research, design evaluations an
   - edit `*work/tasks/*/result.md`: allow
   - edit `*work/tasks/*/contract.md`: allow
   - outside_project `*`: deny
-  - shell `gh pr merge * --admin*`: deny
-  - shell `*agent-gh pr merge * --admin*`: deny
-  - shell `git push * --force*`: deny
+  - shell `gh pr merge *--admin*`: deny
+  - shell `*agent-gh pr merge *--admin*`: deny
+  - shell `git push *--force*`: deny
   - shell `git push -f*`: deny
-  - shell `git push --force*`: deny
+  - shell `git push * -f*`: deny
+  - shell `git push * +*`: deny
 - Shell rules match command text. They are guardrails against mistakes, not a sandbox: never work around them.
 - Budget: at most 120 steps. When the contract's budget or stopping condition is reached, write what you have to result.md, state what remains, and stop.
 

@@ -39,6 +39,15 @@ permissions:
     resource: "*docs/decisions/*"
     effect: deny
   - action: edit
+    resource: "*docs/architecture/decisions/*"
+    effect: deny
+  - action: edit
+    resource: "adr/*"
+    effect: deny
+  - action: edit
+    resource: "*/adr/*"
+    effect: deny
+  - action: edit
     resource: "*work/tasks/*/verification.md"
     effect: deny
   - action: edit
@@ -51,19 +60,22 @@ permissions:
     resource: "*"
     effect: deny
   - action: shell
-    resource: "gh pr merge * --admin*"
+    resource: "gh pr merge *--admin*"
     effect: deny
   - action: shell
-    resource: "*agent-gh pr merge * --admin*"
+    resource: "*agent-gh pr merge *--admin*"
     effect: deny
   - action: shell
-    resource: "git push * --force*"
+    resource: "git push *--force*"
     effect: deny
   - action: shell
     resource: "git push -f*"
     effect: deny
   - action: shell
-    resource: "git push --force*"
+    resource: "git push * -f*"
+    effect: deny
+  - action: shell
+    resource: "git push * +*"
     effect: deny
 ---
 
@@ -106,15 +118,19 @@ Use `git_cmd` and `gh_cmd` from `.engineering-team/config` for every commit, pus
   - edit `*.codex/*`: deny
   - edit `*.engineering-team/*`: deny
   - edit `*docs/decisions/*`: deny
+  - edit `*docs/architecture/decisions/*`: deny
+  - edit `adr/*`: deny
+  - edit `*/adr/*`: deny
   - edit `*work/tasks/*/verification.md`: deny
   - edit `*work/LOG.md`: deny
   - edit `*work/HANDOFF.md`: deny
   - outside_project `*`: deny
-  - shell `gh pr merge * --admin*`: deny
-  - shell `*agent-gh pr merge * --admin*`: deny
-  - shell `git push * --force*`: deny
+  - shell `gh pr merge *--admin*`: deny
+  - shell `*agent-gh pr merge *--admin*`: deny
+  - shell `git push *--force*`: deny
   - shell `git push -f*`: deny
-  - shell `git push --force*`: deny
+  - shell `git push * -f*`: deny
+  - shell `git push * +*`: deny
 - Shell rules match command text. They are guardrails against mistakes, not a sandbox: never work around them.
 - Budget: at most 100 steps. When the contract's budget or stopping condition is reached, or a criterion looks wrong or impossible, write result.md with what remains and stop.
 

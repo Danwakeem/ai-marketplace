@@ -10,9 +10,9 @@
 // It never grants anything: "allow" means "no objection", and Claude Code's own
 // permission flow still applies. Plain JavaScript, Node 18+, no dependencies.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 // wildcard: whole-string match; '*' matches anything including '/', '?' one character.
 export function wildcard(pattern, value) {
@@ -34,12 +34,23 @@ export function decide(rules, action, resource) {
   return effect;
 }
 
-const WRAPPERS = new Set(['env', 'command', 'exec', 'nohup', 'time', 'builtin']);
+// Text before a command that does not change which command runs.
+const PREFIXES = [
+  /^[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S*)(?: |$)/,
+  /^(?:env(?: -i)?|command(?: -p)?|time(?: -p)?|exec|nohup|builtin)(?: |$)/,
+  /^timeout(?: -[ks] \S+| --[a-z-]+(?:=\S+)?)* [\d.]+[smhd]?(?: |$)/,
+  /^(?:if|then|elif|else|while|until|do|!|\{)(?: |$)/,
+];
+// A wrapper with any options. Some run a command themselves (env -Sgit push), so this reading
+// is checked in addition to the one above.
+const WRAPPER_WITH_OPTIONS = /^(?:env|command|exec|nohup|time|builtin)(?: -\S+)+(?: |$)/;
+// Options between 'git' and its subcommand.
+const GIT_OPTIONS = /^git(?: (?:-[Cc]|--git-dir|--work-tree) (?:'[^']*'|"[^"]*"|[^\s'"])+| --?[A-Za-z][\w-]*(?:=\S+)?)+(?= )/;
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish']);
 
 // splitShell: split a command line into simple commands. Returns null when the text
 // cannot be analysed safely (substitutions, eval, nested shells, unbalanced quotes).
-export function splitShell(text) {
+function splitShell(text) {
   const parts = [];
   let cur = '';
   let quote = '';
@@ -90,30 +101,24 @@ export function splitShell(text) {
   if (quote) return null;
   parts.push(cur);
   const out = [];
-  for (let p of parts) {
-    p = p.trim().replace(/\s+/g, ' ');
-    // Drop leading VAR=value assignments and transparent wrappers.
-    for (;;) {
-      const m = /^[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S*) ?/.exec(p);
-      if (m) {
-        p = p.slice(m[0].length);
-        continue;
-      }
-      const w = p.split(' ')[0];
-      if (WRAPPERS.has(w)) {
-        p = p.slice(w.length).trimStart();
-        continue;
-      }
-      break;
+  for (const part of parts) {
+    const written = part.trim().replace(/\s+/g, ' ');
+    const readings = [PREFIXES, [WRAPPER_WITH_OPTIONS, ...PREFIXES]].map((prefixes) => {
+      let p = written;
+      for (let re; (re = prefixes.find((x) => x.test(p))); ) p = p.replace(re, '');
+      return p;
+    });
+    // Always checked as written too, so that removing a prefix can add a match but never lose one.
+    const candidates = new Set([written]);
+    for (const p of readings.filter(Boolean)) {
+      const first = p.split(' ')[0];
+      const base = first.slice(first.lastIndexOf('/') + 1);
+      if (base === 'eval' || base === 'source' || base === '.' || base === 'xargs') return null;
+      if (SHELLS.has(base) && / -[a-z]*c( |$)/.test(p)) return null;
+      const named = base + p.slice(first.length);
+      for (const c of [p, named, named.replace(GIT_OPTIONS, 'git')]) candidates.add(c);
     }
-    if (!p) continue;
-    const first = p.split(' ')[0];
-    const base = first.includes('/') ? first.slice(first.lastIndexOf('/') + 1) : first;
-    if (base === 'eval' || base === 'source' || base === '.' || base === 'xargs') return null;
-    if (SHELLS.has(base) && / -[a-z]*c( |$)/.test(p)) return null;
-    out.push(p);
-    // Also check '/usr/bin/git push' as 'git push'.
-    if (base !== first) out.push(base + p.slice(first.length));
+    if (written) out.push(...candidates);
   }
   return out;
 }
@@ -137,7 +142,7 @@ const STRENGTH = { allow: 0, ask: 1, deny: 2 };
 
 // evaluate: the decision for one hook input under one agent's policy.
 // prefix: the plugin's agent namespace ('engineering-team:'), from policies.json.
-export function evaluate(policy, input, env = process.env, prefix = env.ENGINEERING_TEAM_PLUGIN_PREFIX ?? 'engineering-team:') {
+export function evaluate(policy, input, env, prefix) {
   const tool = input.tool_name;
   const ti = input.tool_input || {};
   const root = resolve(env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
@@ -252,4 +257,6 @@ function main(argv) {
   process.exit(0);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main(process.argv.slice(2));
+// Both sides are resolved because a symlinked ~/.claude makes them differ, and a guard that
+// does not run exits 0, which Claude Code reads as "no objection".
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main(process.argv.slice(2));

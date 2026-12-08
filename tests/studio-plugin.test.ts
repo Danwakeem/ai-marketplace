@@ -77,7 +77,7 @@ const call = (agent: string, tool_name: string, tool_input: object) => evaluate(
 
 test('guard: no agent approves, edits approvals, the ledger, settings or takes, or reads keys', () => {
   for (const a of AGENTS) {
-    for (const c of ['scripts/studio approve R-0001', 'scripts/studio approve R-0001 --yes', 'node scripts/studio-lib/cli.mjs deny R-1 --note x', 'scripts/studio ledger adjust t --usd 0', 'scripts/studio jobs reconcile x --not-submitted', 'cat .env', 'printenv']) {
+    for (const c of ['scripts/studio approve R-0001', 'scripts/studio approve R-0001 --yes', 'env -Sscripts/studio approve R-0001', 'node scripts/studio-lib/cli.mjs deny R-1 --note x', 'scripts/studio ledger adjust t --usd 0', 'scripts/studio jobs reconcile x --not-submitted', 'cat .env', 'printenv']) {
       assert.equal(call(a, 'Bash', { command: c }), 'deny', `${a}: ${c}`);
     }
     for (const p of ['/film/production/approvals/R-0001.yaml', '/film/production/ledger/ledger.jsonl', '/film/production/production.yaml', '/film/production/providers.yaml', '/film/production/scenes/sc01/shots/sh010/takes/t001/take.yaml', '/film/production/assets/characters/mina/takes/i001/output-1.png', '/film/scripts/studio-lib/jobs.mjs', '/film/.env']) {
@@ -101,7 +101,7 @@ test('guard: no agent approves, edits approvals, the ledger, settings or takes, 
   const cs = 'continuity-supervisor';
   assert.equal(call(cs, 'Write', { file_path: '/film/production/scenes/sc01/shots/sh010/reviews/t001-r1.yaml' }), 'allow');
   assert.equal(call(cs, 'Write', { file_path: '/film/production/scenes/sc01/shots/sh010/shot.yaml' }), 'deny');
-  for (const c of ['scripts/studio generate sc01-sh010 --prompt x', 'scripts/studio take reject sc01-sh010/t001 --reason x', 'rm production/scenes/sc01/shots/sh010/takes/t001/output-1.mp4', 'git commit -m x', 'scripts/studio request take sc01-sh010 t001']) {
+  for (const c of ['scripts/studio generate sc01-sh010 --prompt x', 'scripts/studio take reject sc01-sh010/t001 --reason x', 'rm production/scenes/sc01/shots/sh010/takes/t001/output-1.mp4', 'git commit -m x', 'git clean -fd', 'git stash', 'git merge x', 'git switch main', 'scripts/studio request take sc01-sh010 t001']) {
     assert.equal(call(cs, 'Bash', { command: c }), 'deny', c);
   }
   assert.equal(call(cs, 'Bash', { command: 'scripts/studio frames sc01-sh010 t001' }), 'allow');

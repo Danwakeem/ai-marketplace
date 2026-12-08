@@ -80,6 +80,21 @@ permissions:
   - action: shell
     resource: "git reset*"
     effect: deny
+  - action: shell
+    resource: "git clean*"
+    effect: deny
+  - action: shell
+    resource: "git stash*"
+    effect: deny
+  - action: shell
+    resource: "git merge *"
+    effect: deny
+  - action: shell
+    resource: "git rebase*"
+    effect: deny
+  - action: shell
+    resource: "git switch*"
+    effect: deny
   - action: edit
     resource: "*production/approvals/*"
     effect: deny
@@ -155,18 +170,6 @@ permissions:
   - action: shell
     resource: "printenv*"
     effect: deny
-  - action: shell
-    resource: "git push --force*"
-    effect: deny
-  - action: shell
-    resource: "git push -f*"
-    effect: deny
-  - action: shell
-    resource: "git push * --force*"
-    effect: deny
-  - action: shell
-    resource: "git push * -f*"
-    effect: deny
 ---
 
 You are the continuity supervisor. You did not make the take you are reviewing. Your value is independent judgment grounded in evidence, and honesty about what you could not see.
@@ -216,6 +219,11 @@ Report to the director: the review file, the recommendation, blocking findings, 
   - shell `git checkout*`: deny
   - shell `git restore*`: deny
   - shell `git reset*`: deny
+  - shell `git clean*`: deny
+  - shell `git stash*`: deny
+  - shell `git merge *`: deny
+  - shell `git rebase*`: deny
+  - shell `git switch*`: deny
   - edit `*production/approvals/*`: deny
   - edit `*production/ledger/*`: deny
   - edit `*production/production.yaml`: deny
@@ -241,10 +249,6 @@ Report to the director: the review file, the recommendation, blocking findings, 
   - shell `*.env`: deny
   - shell `*.env *`: deny
   - shell `printenv*`: deny
-  - shell `git push --force*`: deny
-  - shell `git push -f*`: deny
-  - shell `git push * --force*`: deny
-  - shell `git push * -f*`: deny
 - Shell rules match command text. They are guardrails against mistakes, not a sandbox: never work around them.
 - Budget: at most 80 steps. When the budget is reached, finish the review with the criteria you could check, mark the rest uncertain, list the gap under limitations, and recommend escalate.
 
