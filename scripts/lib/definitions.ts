@@ -274,6 +274,7 @@ export interface Team {
   agents: AgentDef[];
   commands: CommandDef[];
   config: TeamConfig;
+  license: string; // the plugin's own LICENSE, which must travel with its agents; '' without one
 }
 
 export const DEFAULT_TEAM_CONFIG: TeamConfig = { plugin: 'engineering-team', title: 'Engineering team', codex_prefix: 'team-' };
@@ -374,7 +375,8 @@ export function loadTeam(pluginDir: string): Team {
     }
   }
   if (errors.length) throw new DefinitionError(errors.join('\n'));
-  const team: Team = { agents, commands, config };
+  const license = join(pluginDir, 'LICENSE');
+  const team: Team = { agents, commands, config, license: existsSync(license) ? readFileSync(license, 'utf8').trim() : '' };
   const skillsDir = join(pluginDir, 'skills');
   const skillIds = existsSync(skillsDir) ? readdirSync(skillsDir).filter((s) => existsSync(join(skillsDir, s, 'SKILL.md'))) : [];
   const cross = validateTeam(team, skillIds);

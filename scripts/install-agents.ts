@@ -60,7 +60,7 @@ export interface ManifestEntry {
 
 // What update needs to repeat an installation and cannot read back from the entries.
 interface Choices {
-  all_agents?: boolean;
+  whole?: ComponentName[]; // installed for the whole team, so update adds new members
   models?: Record<string, string>; // from an explicit --config
 }
 
@@ -73,7 +73,7 @@ interface Manifest {
 interface Selection {
   harness: Harness;
   agents: string[] | null; // null: the whole team
-  components: ComponentName[] | null; // null: all that apply
+  wants: (component: ComponentName, id?: string) => boolean;
   models: Record<string, string>;
 }
 
@@ -96,9 +96,9 @@ function home(env: Env): string {
 
 export function harnessRoot(h: Harness, scope: Scope, project: string, env: Env): string {
   if (scope === 'project') return join(project, { opencode: '.opencode', claude: '.claude', codex: '.codex' }[h]);
-  if (h === 'opencode') return join(env.XDG_CONFIG_HOME || join(home(env), '.config'), 'opencode');
-  if (h === 'claude') return env.CLAUDE_CONFIG_DIR || join(home(env), '.claude');
-  return env.CODEX_HOME || join(home(env), '.codex');
+  if (h === 'opencode') return resolve(env.XDG_CONFIG_HOME || join(home(env), '.config'), 'opencode');
+  if (h === 'claude') return resolve(env.CLAUDE_CONFIG_DIR || join(home(env), '.claude'));
+  return resolve(env.CODEX_HOME || join(home(env), '.codex'));
 }
 
 // Codex reads skills from .agents/skills (project) and ~/.agents/skills (user), not from ~/.codex.
@@ -222,8 +222,7 @@ export function desired(team: Team, opts: Options, selections: Selection[], env:
   const files: Desired[] = [];
   const notes: string[] = [];
   const errors: string[] = [];
-  for (const { harness: h, agents, components, models } of selections) {
-    const want = (c: ComponentName) => !components || components.includes(c);
+  for (const { harness: h, agents, wants, models } of selections) {
     const root = harnessRoot(h, opts.scope, opts.project, env);
     const plugin = team.config.plugin;
     const guardDir = opts.scope === 'project' ? `\${CLAUDE_PROJECT_DIR}/.claude/${plugin}` : join(root, plugin);
@@ -239,22 +238,22 @@ export function desired(team: Team, opts: Options, selections: Selection[], env:
     }
     for (const f of rendered.files) {
       const comp: ComponentName = f.component === 'agent' ? 'agents' : f.component === 'command' ? 'commands' : f.component === 'guard' ? 'guard' : 'profiles';
-      if (!want(comp)) continue;
+      if (!wants(comp, f.id)) continue;
       if (comp === 'profiles' && opts.scope === 'project') {
         notes.push(`codex: profiles are global only (~/.codex/<name>.config.toml); skipped ${f.path} at project scope`);
         continue;
       }
       files.push({ harness: h, component: comp, id: f.id, abs: join(root, f.path), content: Buffer.from(f.content), mode: 0o644 });
     }
-    if (h === 'claude' && want('guard')) {
+    if (h === 'claude' && wants('guard')) {
       for (const g of ['guard.sh', 'guard.mjs']) {
         files.push({ harness: h, component: 'guard', id: g, abs: join(root, plugin, g), content: readFileSync(join(pluginDir, 'hooks', g)), mode: 0o644 });
       }
     }
-    if (h === 'claude' && !want('guard') && want('agents')) {
+    if (h === 'claude' && !wants('guard') && wants('agents')) {
       errors.push('claude: agents need the guard component (their file and command rules are enforced by it); refusing to install agents without it');
     }
-    if (want('skills')) {
+    if (wants('skills')) {
       const skills = readdirSync(join(pluginDir, 'skills')).sort();
       for (const s of skills) {
         const base = join(pluginDir, 'skills', s);
@@ -271,6 +270,12 @@ export function desired(team: Team, opts: Options, selections: Selection[], env:
     const prev = seen.get(f.abs);
     if (prev && !prev.content.equals(f.content)) throw new Error(`two different files want ${f.abs}`);
     if (!prev) seen.set(f.abs, f);
+  }
+  const byFile = new Map<string, Desired>();
+  for (const f of seen.values()) {
+    const other = byFile.get(physical(f.abs));
+    if (other && !other.content.equals(f.content)) throw new EnforcementError(`${other.harness} and ${f.harness} share ${physical(f.abs)} through a symlink, and need two different files there`);
+    byFile.set(physical(f.abs), f);
   }
   return { files: [...seen.values()], notes };
 }
@@ -292,18 +297,30 @@ function readManifest(path: string, opts: Options): Manifest {
     if (opts.scope === 'global' ? !isAbsolute(e.path) : !inside(opts.project, resolve(opts.project, e.path)) || isAbsolute(e.path)) throw bad(`'${e.path}' is outside the ${opts.scope} scope`);
   }
   for (const c of Object.values(m.choices ?? {})) {
+    if (c?.whole !== undefined && (!Array.isArray(c.whole) || c.whole.some((x) => !COMPONENTS.includes(x)))) throw bad(`invalid choice ${JSON.stringify(c.whole)}`);
     for (const v of Object.values(c?.models ?? {})) if (typeof v !== 'string' || !MODEL_ID.test(v)) throw bad(`invalid model ${JSON.stringify(v)}`);
   }
   return m;
 }
 
-// What was installed for a harness. Without all_agents (older manifests), a complete set of
-// agents counts as the whole team.
-function recordedSelection(manifest: Manifest, h: Harness, team: Team): Pick<Selection, 'agents' | 'components'> {
+// Older manifests do not record 'whole': there, a complete set of agents counts as the whole team.
+function wholeComponents(manifest: Manifest, h: Harness, team: Team): ComponentName[] {
+  const recorded = manifest.choices?.[h]?.whole;
+  if (recorded) return recorded;
   const entries = manifest.entries.filter((e) => e.harness === h);
-  const installed = new Set(entries.filter((e) => e.component === 'agents' || e.component === 'profiles').map((e) => e.id));
-  const whole = !installed.size || manifest.choices?.[h]?.all_agents || team.agents.every((a) => installed.has(a.id));
-  return { agents: whole ? null : [...installed], components: [...new Set(entries.map((e) => e.component))] };
+  const agents = new Set(entries.filter((e) => e.component === 'agents' || e.component === 'profiles').map((e) => e.id));
+  return team.agents.every((a) => agents.has(a.id)) ? [...new Set(entries.map((e) => e.component))] : [];
+}
+
+function recordedSelection(manifest: Manifest, h: Harness, team: Team): Pick<Selection, 'agents' | 'wants'> {
+  const entries = manifest.entries.filter((e) => e.harness === h);
+  const whole = wholeComponents(manifest, h, team);
+  const perAgent = (c: ComponentName) => c === 'agents' || c === 'profiles' || c === 'commands';
+  const commandAgents = team.commands.filter((c) => entries.some((e) => e.component === 'commands' && e.id === c.id)).map((c) => c.agent);
+  return {
+    agents: whole.some(perAgent) ? null : [...new Set([...entries.filter((e) => e.component === 'agents' || e.component === 'profiles').map((e) => e.id), ...commandAgents])],
+    wants: (component, id) => whole.includes(component) || entries.some((e) => e.component === component && (id === undefined || !perAgent(component) || e.id === id)),
+  };
 }
 
 function writeManifest(path: string, m: Manifest) {
@@ -624,11 +641,13 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     return { code: 0, out };
   }
 
-  let team: Team;
-  try {
-    team = loadTeam(pluginDir);
-  } catch (e) {
-    return { code: 1, out: [(e as Error).message] };
+  let team: Team = { agents: [], commands: [], config: loadTeamConfig(pluginDir), license: '' };
+  if (o.command !== 'uninstall' || o.agents) {
+    try {
+      team = loadTeam(pluginDir);
+    } catch (e) {
+      return { code: 1, out: [(e as Error).message] };
+    }
   }
   if (o.agents) {
     const known = new Set([...team.agents.map((a) => a.id), ...manifest.entries.filter((e) => e.component === 'agents').map((e) => e.id)]);
@@ -648,7 +667,10 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     steps = keepGuardForRemainingAgents(planRemove(o, entries, manifest), manifest);
     for (const h of harnesses) {
       if (!o.agents && !o.components) delete choices[h];
-      else if (entries.some((e) => e.harness === h && (e.component === 'agents' || e.component === 'profiles'))) choices[h] = { ...choices[h], all_agents: false };
+      else if (choices[h]?.whole) {
+        const left = entries.filter((e) => e.harness === h).map((e) => e.component);
+        choices[h] = { ...choices[h], whole: choices[h].whole.filter((c) => !left.includes(c) && !o.components?.includes(c)) };
+      }
     }
   } else {
     if (o.command === 'update') {
@@ -658,18 +680,18 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     let selections: Selection[];
     try {
       const explicit = o.config ? loadModels(o.config, team).models : null;
-      const fallback = loadModels(defaultConfig(o.scope, o.project, env, plugin), team).models;
-      for (const h of harnesses) if (explicit) choices[h] = { ...choices[h], models: explicit[h] ?? {} };
+      for (const h of harnesses) if (explicit) choices[h] = { ...choices[h], models: { ...(o.agents ? choices[h]?.models : {}), ...explicit[h] } };
+      const fallback = harnesses.every((h) => choices[h]?.models) ? {} : loadModels(defaultConfig(o.scope, o.project, env, plugin), team).models;
       selections = harnesses.map((h) => ({
         harness: h,
-        ...(o.command === 'update' ? recordedSelection(manifest, h, team) : { agents: o.agents, components: o.components }),
+        ...(o.command === 'update' ? recordedSelection(manifest, h, team) : { agents: o.agents, wants: (c: ComponentName) => !o.components || o.components.includes(c) }),
         models: choices[h]?.models ?? fallback[h] ?? {},
       }));
     } catch (e) {
       return { code: 2, out: [(e as Error).message] };
     }
-    if (o.command === 'install' && !o.agents && (!o.components || o.components.includes('agents') || o.components.includes('profiles'))) {
-      for (const h of harnesses) choices[h] = { ...choices[h], all_agents: true };
+    if (o.command === 'install') {
+      for (const h of harnesses) choices[h] = { ...choices[h], whole: [...new Set([...wholeComponents(manifest, h, team), ...(o.agents ? [] : o.components ?? COMPONENTS)])] };
     }
     let d;
     try {

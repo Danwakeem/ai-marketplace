@@ -130,7 +130,7 @@ More options:
 
 - `--scope project` installs into the current repository (`.opencode/`, `.claude/`, `.codex/`, `.agents/skills/`) so a team shares it through git. Codex profiles are global only.
 - `--agents worker,reviewer` and `--components agents,skills` select parts.
-- `update` repeats what was installed in each harness, with the models you chose, from the current definitions.
+- `update` repeats what was installed in each harness, with the models you chose, from the current definitions. If you installed with `--config` before 0.1.2, pass it once more, because older versions did not record it.
 - `list` shows each file and whether you changed it.
 - `uninstall` removes only unchanged managed files, and keeps the Claude Code guard while any of its agents stays.
 - On conflicts nothing is written. Use `--force` to replace managed files you changed (never unmanaged ones), or `--skip-conflicts` to apply the rest.

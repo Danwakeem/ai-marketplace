@@ -74,7 +74,7 @@ const call = (agent: string, tool_name: string, tool_input: object) => evaluate(
 
 test('guard: no agent approves, edits approvals, the ledger, settings or takes, or reads keys', () => {
   for (const a of AGENTS) {
-    for (const c of ['scripts/studio approve R-0001', 'scripts/studio approve R-0001 --yes', 'node scripts/studio-lib/cli.mjs deny R-1 --note x', 'scripts/studio ledger adjust t --usd 0', 'scripts/studio jobs reconcile x --not-submitted', 'cat .env', 'printenv']) {
+    for (const c of ['scripts/studio approve R-0001', 'scripts/studio approve R-0001 --yes', 'env -Sscripts/studio approve R-0001', 'node scripts/studio-lib/cli.mjs deny R-1 --note x', 'scripts/studio ledger adjust t --usd 0', 'scripts/studio jobs reconcile x --not-submitted', 'cat .env', 'printenv']) {
       assert.equal(call(a, 'Bash', { command: c }), 'deny', `${a}: ${c}`);
     }
     for (const p of ['/film/production/approvals/R-0001.yaml', '/film/production/ledger/ledger.jsonl', '/film/production/production.yaml', '/film/production/providers.yaml', '/film/production/scenes/sc01/shots/sh010/takes/t001/take.yaml', '/film/production/assets/characters/mina/takes/i001/output-1.png', '/film/scripts/studio-lib/jobs.mjs', '/film/.env']) {

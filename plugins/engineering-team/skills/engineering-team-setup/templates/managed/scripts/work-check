@@ -28,7 +28,8 @@ Commands:
   contract-diff BASE_REF
                 fail if a contract.md was deleted or changed in any line other
                 than its frontmatter 'status:', compared with BASE_REF or, if it
-                was added later, with the commit in which work started on it
+                was added later, with every version since work started on it
+                (in-progress, in-review or done)
   review-gate TASK
                 before merging task TASK (T-NNNN): check the verdict passes and
                 nothing but verification.md and the contract's status changed
@@ -291,40 +292,44 @@ new_tmp() {
   trap "rm -rf '$tmp'" EXIT
 }
 
-# started_at PATH BASE: print the first commit after BASE in which work had
-# started on the contract PATH, that is, its status is past 'ready'.
-started_at() {
+# started_versions PATH BASE: print every commit after BASE that has the contract PATH
+# with work started on it. --full-history, because a merge can otherwise hide a parent.
+started_versions() {
   local commit status
-  git -C "$repo" log --reverse --topo-order --format=%H "$2..HEAD" -- "$1" |
+  git -C "$repo" log --full-history --format=%H "$2..HEAD" -- "$1" |
     while IFS= read -r commit; do
       git -C "$repo" cat-file blob "$commit:$1" >"$tmp/blob" 2>/dev/null || continue
       status=$(field "$tmp/blob" status)
-      one_of "$status" "proposed ready" && continue
-      echo "$commit"
-      break
+      one_of "$status" "in-progress in-review done" && echo "$commit"
     done
 }
 
-# compare_contract PATH REF: fail if PATH differs from REF beyond its status.
+# compare_contract PATH REF...: fail if PATH differs from any REF beyond its status.
 compare_contract() {
-  local path=$1 ref=$2 line
+  local path=$1 ref line
+  shift
   count=$((count + 1))
   if [ -L "$repo/$path" ] || [ -L "$repo/${path%/*}" ]; then
-    violation "$path:1" "replaced by a symlink; restore the regular file from $ref"
+    violation "$path:1" "replaced by a symlink; restore the regular file from $1"
+    return
   elif [ ! -f "$repo/$path" ]; then
     violation "$path:1" "deleted or renamed; existing contracts must stay in place"
+    return
   elif has_nul "$repo/$path"; then
     violation "$path" "contains a NUL byte; contracts must be plain text"
-  else
+    return
+  fi
+  for ref in "$@"; do
     git -C "$repo" cat-file blob "$ref:$path" >"$tmp/blob" || die "cannot read $ref:$path"
     line=$(status_only_change "$tmp/blob" "$repo/$path")
-    [ -z "$line" ] ||
-      violation "$path:$line" "changed; only the 'status:' line may differ from $ref (ask the executive for scope changes)"
-  fi
+    [ -z "$line" ] && continue
+    violation "$path:$line" "changed; only the 'status:' line may differ from $ref (ask the executive for scope changes)"
+    return
+  done
 }
 
 contract_diff() {
-  local base=$1 repo path ref count=0
+  local base=$1 repo path ref refs seen='|' count=0
   violations=0
   repo=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git repository"
   git -C "$repo" rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1 ||
@@ -333,7 +338,7 @@ contract_diff() {
   git -C "$repo" ls-tree -r -z --name-only "$base" -- work/tasks >"$tmp/paths" ||
     die "cannot list work/tasks at '$base'"
   # A task's own contract is committed on its branch, so BASE_REF does not have it.
-  git -C "$repo" log --format= --name-only --no-renames --diff-filter=A -z "$base..HEAD" -- work/tasks >"$tmp/added" ||
+  git -C "$repo" log --full-history --format= --name-only --no-renames --diff-filter=A -z "$base..HEAD" -- work/tasks >"$tmp/added" ||
     die "cannot list the contracts added since '$base'"
 
   while IFS= read -r -d '' path; do
@@ -342,8 +347,11 @@ contract_diff() {
   while IFS= read -r -d '' path; do
     is_contract "$path" || continue
     git -C "$repo" cat-file -e "$base:$path" 2>/dev/null && continue
-    ref=$(started_at "$path" "$base")
-    [ -z "$ref" ] || compare_contract "$path" "$ref"
+    case $seen in *"|$path|"*) continue ;; esac
+    seen="$seen$path|"
+    refs=()
+    while IFS= read -r ref; do refs+=("$ref"); done < <(started_versions "$path" "$base")
+    [ "${#refs[@]}" -eq 0 ] || compare_contract "$path" "${refs[@]}"
   done <"$tmp/added"
 
   if [ "$violations" -gt 0 ]; then

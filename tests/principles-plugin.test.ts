@@ -43,7 +43,7 @@ test('Comment Sicko can read and search history, and cannot change anything', ()
   for (const c of ['git diff main...HEAD', 'git log -S retry -- src/a.ts', 'git blame src/a.ts', 'git status', 'cd sub && git diff', 'rg --pretty TODO src', 'cat src/a.ts | rg eslint-disable']) {
     assert.equal(call('Bash', { command: c }), 'allow', c);
   }
-  for (const c of ['git commit -am x', 'git checkout -- .', 'git diff > src/a.ts', 'git diff --output=src/a.ts', 'rg --pre ./run TODO', 'rg --pre=./run TODO', 'sed -i s/a/b/ src/a.ts', 'cat a | tee src/a.ts', 'rm src/a.ts', 'npm run lint -- --fix', 'cat $(git ls-files)']) {
+  for (const c of ['git commit -am x', 'git checkout -- .', 'git diff > src/a.ts', 'git diff --output=src/a.ts', 'rg --pre ./run TODO', 'rg --pre=./run TODO', 'rg --hostname-bin=./run TODO', 'sed -i s/a/b/ src/a.ts', 'cat a | tee src/a.ts', 'rm src/a.ts', 'npm run lint -- --fix', 'cat $(git ls-files)']) {
     assert.equal(call('Bash', { command: c }), 'deny', c);
   }
   for (const tool of ['Edit', 'Write']) assert.equal(call(tool, { file_path: '/repo/src/a.ts' }), 'deny', tool);
@@ -64,6 +64,13 @@ test('installs, repeats and uninstalls on its own, without the engineering team'
   assert.equal(inst(h, ['uninstall']).code, 0);
   assert.deepEqual(readdirSync(join(h, '.config/opencode/agents')), []);
   assert.deepEqual(readdirSync(join(h, '.agents/skills')), []);
+});
+
+test('the upstream license travels with the agent when only the agent is installed', () => {
+  const h = home();
+  assert.equal(inst(h, ['install', '--harness', 'all', '--components', 'agents,profiles,guard']).code, 0);
+  const license = readFileSync(join(PRINCIPLES, 'LICENSE'), 'utf8').trim().split('\n').map((l) => `# ${l}`.trimEnd()).join('\n');
+  for (const f of ['.config/opencode/agents/comment-sicko.md', '.claude/agents/comment-sicko.md', '.codex/agents/comment-sicko.toml', '.codex/comment-sicko.config.toml']) assert.ok(readFileSync(join(h, f), 'utf8').includes(license), f);
 });
 
 test('installs next to the engineering team; removing either leaves the other intact', () => {

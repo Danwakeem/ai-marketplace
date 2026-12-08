@@ -62,7 +62,7 @@ printf '%s' "${GH_TOKEN-}" >"$STUB/gh.token"
 printf '%s|%s|%s|%s' "${GITHUB_TOKEN-unset}" "${GH_HOST-}" "${GIT_SSH_COMMAND-}" "${GIT_ALLOW_PROTOCOL-}" >"$STUB/gh.env"
 case $* in
   'api users/'*) echo 4242 ;;
-  *'/rulesets --jq '*) echo "${STUB_RULESET-}" ;;
+  *'/rulesets?includes_parents=false --jq '*) echo "${STUB_RULESET-}" ;;
   *'--method PUT '*/rulesets/41*) echo "HTTP/2.0 ${STUB_RULESET_UPDATE-403} status" ;;
   *'--method '*) echo "HTTP/2.0 404 Not Found" ;;
 esac
@@ -398,6 +398,10 @@ run agent-git fetch --prune --quiet origin # as team-status calls it
 check "fetch --prune succeeds" [ "$code" -eq 0 ]
 check "fetch --prune drops a branch the remote deleted" [ -z "$(git for-each-ref refs/remotes/origin/gone)" ]
 check "fetch --prune keeps the others" [ "$(git rev-parse refs/remotes/origin/main)" = "$other" ]
+git update-ref refs/remotes/origin/topic "$other"
+printf '%s refs/heads/main\n%s refs/heads/topic/part\n' "$other" "$other" >"$STUB/refs"
+run agent-git fetch --prune origin
+check "fetch --prune replaces a branch with a directory of branches" [ "$(git rev-parse --verify --quiet refs/remotes/origin/topic/part)" = "$other" ]
 check "fetch uses the fixed URL and no owner settings" lacks "$(transport)" OWNER-LOGIN
 run agent-git ls-remote --exit-code origin refs/heads/main
 check "ls-remote lists the remote's refs" has "$out" "$other"

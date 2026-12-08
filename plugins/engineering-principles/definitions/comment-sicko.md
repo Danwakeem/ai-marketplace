@@ -70,6 +70,9 @@ permissions:
   - action: shell
     resource: "rg *--pre=*"
     effect: deny
+  - action: shell
+    resource: "rg *--hostname-bin*"
+    effect: deny
 harness:
   opencode:
     color: "#dc2626"

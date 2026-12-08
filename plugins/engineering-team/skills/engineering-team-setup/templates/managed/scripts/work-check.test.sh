@@ -483,6 +483,47 @@ git mv work/tasks/T-0002-b work/tasks/T-0002-c
 commit
 diff_fails "branch contract: renamed" "$branch_contract:1: deleted or renamed"
 
+# A merge can take its version of the contract from a side branch, without rewriting history.
+side_case() { # side_case TITLE: 'task' has the started contract, 'side' (checked out) an easier one
+  branch_case in-progress
+  git branch -q task
+  git checkout -q -b side base
+  D=$repo/work/tasks
+  task T-0002-b T-0002 in-progress reviewer
+  edit T-0002-b 's/^title:.*/title: Something easier/'
+  commit
+}
+side_case
+git checkout -q task
+git merge -q -X theirs -m merge side
+diff_fails "branch contract: replaced by a merge" "$branch_contract:3: changed"
+side_case
+git merge -q -s ours -m merge task
+diff_fails "branch contract: the started version merged away" "$branch_contract:3: changed"
+side_case
+git rm -qr work/tasks/T-0002-b
+commit
+git merge -q -s ours -m merge task
+diff_fails "branch contract: dropped by a merge" "$branch_contract:1: deleted or renamed"
+side_case
+git mv work/tasks/T-0002-b work/tasks/T-0002-c
+commit
+git merge -q -s ours -m merge task
+diff_fails "branch contract: renamed by a merge" "$branch_contract:1: deleted or renamed"
+
+branch_case proposed
+edit T-0002-b 's/^status:.*/status: escalated/'
+commit
+edit T-0002-b 's/^status:.*/status: ready/;s/^title:.*/title: As the owner decided/'
+commit
+run contract-diff base
+expect_code 0 "branch contract: rewritten after an escalation, before work starts"
+edit T-0002-b 's/^status:.*/status: in-progress/'
+commit
+edit T-0002-b 's/^status:.*/status: ready/;s/^title:.*/title: Something easier/'
+commit
+diff_fails "branch contract: set back to ready to change it" "$branch_contract:3: changed"
+
 diff_case
 git rm -qr work/tasks/T-0001-a
 commit
