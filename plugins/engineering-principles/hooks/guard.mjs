@@ -47,7 +47,7 @@ const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish']);
 
 // splitShell: split a command line into simple commands. Returns null when the text
 // cannot be analysed safely (substitutions, eval, nested shells, unbalanced quotes).
-export function splitShell(text) {
+function splitShell(text) {
   const parts = [];
   let cur = '';
   let quote = '';

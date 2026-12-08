@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-// @ts-ignore: plain JavaScript module shipped with the plugin
-import { wildcard, splitShell, evaluate, agentFor, decide } from '../plugins/engineering-team/hooks/guard.mjs';
+import { wildcard, evaluate, agentFor, decide } from '../plugins/engineering-team/hooks/guard.mjs';
 import { PLUGIN, tmp, cleanup } from './helpers.ts';
 
 after(cleanup);
@@ -27,17 +26,11 @@ test('wildcards match OpenCode semantics', () => {
   assert.equal(decide([{ action: 'edit', resource: '*', effect: 'deny' }, { action: 'edit', resource: '*.md', effect: 'allow' }], 'edit', 'a.md'), 'allow', 'last match wins');
 });
 
-test('shell commands split into simple commands; unanalysable ones are flagged', () => {
-  assert.deepEqual(splitShell('cd x && git status; git push origin t-1 | cat'), ['cd x', 'git status', 'git push origin t-1', 'cat']);
-  assert.deepEqual(splitShell('FOO=1 BAR="a b" env git push'), ['git push']);
-  assert.deepEqual(splitShell('/usr/bin/git push'), ['/usr/bin/git push', 'git push']);
-  assert.deepEqual(splitShell("echo 'a && b' \"c;d\""), ["echo 'a && b' \"c;d\""]);
-  assert.deepEqual(splitShell('make 2>&1 >log'), ['make 2>&1 >log'], '>& is a redirection, not a separator');
-  assert.deepEqual(splitShell('(git push)'), ['git push']);
-  for (const bad of ['echo $(git push)', 'echo `git push`', 'eval "git push"', 'bash -c "git push"', 'sh -lc x', 'diff <(a) <(b)', 'echo "unterminated', 'xargs git push']) {
-    assert.equal(splitShell(bad), null, bad);
+test('every command in a line is checked; text is not; what cannot be analysed is refused', () => {
+  for (const c of ['cd x && git push', 'git status; git push origin t-1 | cat', 'FOO=1 BAR="a b" env git push', '(git push)', 'echo $(git push)', 'echo `git push`', 'eval "git push"', 'bash -c "git push"', 'sh -lc x', 'diff <(a) <(b)', 'echo "unterminated', 'xargs git push']) {
+    assert.equal(call('reviewer', 'Bash', { command: c }).effect, 'deny', c);
   }
-  assert.deepEqual(splitShell("echo '$(not substituted)'"), ["echo '$(not substituted)'"], 'single quotes are literal');
+  for (const c of ["echo 'a && git push' \"c; git push\"", "echo '$(git push)'", 'make 2>&1 >log']) assert.equal(call('reviewer', 'Bash', { command: c }).effect, 'allow', c);
 });
 
 test('reviewer: may write only verification.md and scratch; may not commit, push or merge', () => {

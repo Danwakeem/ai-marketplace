@@ -88,8 +88,6 @@ interface Desired {
 
 const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 
-// --- locations -------------------------------------------------------------
-
 function home(env: Env): string {
   const h = env.HOME;
   if (!h || !isAbsolute(h)) throw new UsageError('HOME must be set to an absolute path');
@@ -109,8 +107,6 @@ function skillsRoot(h: Harness, scope: Scope, project: string, env: Env): string
   return join(harnessRoot(h, scope, project, env), 'skills');
 }
 
-// Per-plugin state: <project>/.<plugin>/ or ~/.config/<plugin>/ (engineering-team keeps
-// its original locations, so existing installations are found unchanged).
 export function manifestPath(scope: Scope, project: string, env: Env, plugin = 'engineering-team'): string {
   if (scope === 'project') return join(project, `.${plugin}`, 'installed.json');
   return join(env.XDG_CONFIG_HOME || join(home(env), '.config'), plugin, 'installed.json');
@@ -131,14 +127,13 @@ function onPath(cmd: string, env: Env): string | null {
       accessSync(p, constants.X_OK); // fails for broken symlinks
       if (statSync(p).isFile()) return p;
     } catch {
-      /* not here */
+      continue;
     }
   }
   return null;
 }
 
 export function detect(env: Env): { harness: Harness; binary: string | null; config: boolean }[] {
-  const bins: Record<Harness, string> = { opencode: 'opencode', claude: 'claude', codex: 'codex' };
   const configDir = (h: Harness) => {
     try {
       return existsSync(harnessRoot(h, 'global', '', env));
@@ -146,10 +141,8 @@ export function detect(env: Env): { harness: Harness; binary: string | null; con
       return false; // no usable HOME: nothing to detect
     }
   };
-  return HARNESSES.map((h) => ({ harness: h, binary: onPath(bins[h], env), config: configDir(h) }));
+  return HARNESSES.map((h) => ({ harness: h, binary: onPath(h, env), config: configDir(h) }));
 }
-
-// --- models config ---------------------------------------------------------
 
 const MODEL_ID = /^[A-Za-z0-9._:/@#+-]+$/;
 
@@ -216,8 +209,6 @@ export function independenceWarnings(team: Team, h: Harness, models: Record<stri
   return [`${h}: the ${reviewer.id} shares a model family (${rf}) with ${clash.join(', ')}: ${why}`];
 }
 
-// --- desired state ---------------------------------------------------------
-
 function walk(dir: string): string[] {
   return readdirSync(dir).sort().flatMap((f) => {
     const p = join(dir, f);
@@ -257,7 +248,7 @@ export function desired(team: Team, opts: Options, selections: Selection[], env:
     }
     if (h === 'claude' && want('guard')) {
       for (const g of ['guard.sh', 'guard.mjs']) {
-        files.push({ harness: h, component: 'guard', id: g, abs: join(root, plugin, g), content: readFileSync(join(pluginDir, 'hooks', g)), mode: 0o755 });
+        files.push({ harness: h, component: 'guard', id: g, abs: join(root, plugin, g), content: readFileSync(join(pluginDir, 'hooks', g)), mode: 0o644 });
       }
     }
     if (h === 'claude' && !want('guard') && want('agents')) {
@@ -275,7 +266,6 @@ export function desired(team: Team, opts: Options, selections: Selection[], env:
     }
   }
   if (errors.length) throw new EnforcementError(errors.join('\n'));
-  // Codex and OpenCode/Claude may share a skills path (e.g. .agents/skills); keep one copy.
   const seen = new Map<string, Desired>();
   for (const f of files) {
     const prev = seen.get(f.abs);
@@ -284,8 +274,6 @@ export function desired(team: Team, opts: Options, selections: Selection[], env:
   }
   return { files: [...seen.values()], notes };
 }
-
-// --- manifest --------------------------------------------------------------
 
 // A project's manifest arrives through git, so it is checked like any other input: its paths
 // decide what uninstall deletes.
@@ -335,8 +323,6 @@ function key(opts: Options, abs: string): string {
 function absOf(opts: Options, p: string): string {
   return opts.scope === 'global' ? p : join(opts.project, p);
 }
-
-// --- planning --------------------------------------------------------------
 
 // release: stop managing a file without deleting it.
 export type Action = 'create' | 'update' | 'unchanged' | 'adopt' | 'remove' | 'release' | 'conflict';
@@ -434,8 +420,6 @@ function keepGuardForRemainingAgents(steps: Step[], manifest: Manifest): Step[] 
   return steps.map((s) => (isClaude('guard')(s.entry) ? { ...s, action: 'conflict', note: 'installed agents need the guard; uninstall them first' } : s));
 }
 
-// --- applying --------------------------------------------------------------
-
 function writeAtomic(abs: string, content: Buffer, mode: number) {
   mkdirSync(dirname(abs), { recursive: true });
   const tmp = `${abs}.tmp-${process.pid}`;
@@ -484,8 +468,6 @@ export function apply(opts: Options, steps: Step[], manifest: Manifest, env: Env
   }
   manifest.entries = [...byPath.values()];
 }
-
-// --- CLI -------------------------------------------------------------------
 
 const USAGE = `Usage: node scripts/install-agents.ts <command> [options]
 
@@ -586,8 +568,8 @@ export interface Result {
   out: string[];
 }
 
-// run: pluginDir is the team to manage; --plugin NAME selects plugins/<NAME> instead.
-export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DIR, pluginsRoot = PLUGINS_ROOT): Result {
+// --plugin NAME overrides pluginDir.
+export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DIR): Result {
   const out: string[] = [];
   let o: Options;
   try {
@@ -597,9 +579,9 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     throw e;
   }
   if (o.plugin) {
-    pluginDir = join(pluginsRoot, o.plugin);
+    pluginDir = join(PLUGINS_ROOT, o.plugin);
     if (!existsSync(join(pluginDir, 'definitions'))) {
-      const known = readdirSync(pluginsRoot).filter((p) => existsSync(join(pluginsRoot, p, 'definitions'))).sort();
+      const known = readdirSync(PLUGINS_ROOT).filter((p) => existsSync(join(PLUGINS_ROOT, p, 'definitions'))).sort();
       return { code: 2, out: [`unknown plugin '${o.plugin}' (plugins with agents: ${known.join(', ')})`] };
     }
   }

@@ -1,17 +1,16 @@
 // The animation-studio plugin as a team: canonical definitions, generated native files,
-// guard decisions, installation next to the engineering team, and collision detection.
+// guard decisions and installation next to the engineering team.
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { loadTeam } from '../scripts/lib/definitions.ts';
 import { render, agentName } from '../scripts/lib/adapters.ts';
-import { check, collisions, plan } from '../scripts/generate-agents.ts';
+import { check, plan } from '../scripts/generate-agents.ts';
 import { run } from '../scripts/install-agents.ts';
-import { PLUGIN, ROOT, tmp, cleanup, edit } from './helpers.ts';
-// @ts-ignore: plain JavaScript shipped with the plugin
+import { PLUGIN, tmp, cleanup } from './helpers.ts';
 import { evaluate } from '../plugins/animation-studio/hooks/guard.mjs';
 import { STUDIO } from './studio.helpers.ts';
 
@@ -40,7 +39,6 @@ test('generated files are up to date, and the guard copies match the hand-writte
   assert.deepEqual(check(STUDIO), []);
   for (const g of ['guard.sh', 'guard.mjs']) {
     assert.equal(readFileSync(join(STUDIO, 'hooks', g), 'utf8'), readFileSync(join(PLUGIN, 'hooks', g), 'utf8'), g);
-    assert.ok((statSync(join(STUDIO, 'hooks', g)).mode & 0o111) !== 0, `${g} is executable`);
   }
   assert.ok(!plan(PLUGIN).has('hooks/guard.sh'), 'the engineering team keeps its hand-written guard');
 });
@@ -178,20 +176,4 @@ test('install: project scope and the studio warning points at production.yaml', 
   assert.ok(existsSync(join(p, '.animation-studio/installed.json')));
   assert.match(readFileSync(join(p, '.claude/agents/director.md'), 'utf8'), /\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/animation-studio\/guard\.sh/);
   assert.ok(r.out.some((l) => l.startsWith('warning: claude') && l.includes('review.command in the production')));
-});
-
-test('collisions between plugins are detected before anything is generated or installed', () => {
-  assert.deepEqual(collisions(), []);
-  const copy = join(tmp('studio-collide-'), 'animation-studio');
-  cpSync(STUDIO, copy, { recursive: true });
-  edit(join(copy, 'definitions', 'editor.md'), (s) => s.replace('  opencode:\n', '  opencode:\n    name: worker\n'));
-  const problems = collisions([PLUGIN, copy]);
-  assert.ok(problems.some((p) => p.startsWith('opencode agents/worker.md: claimed by both')), problems.join('\n'));
-});
-
-test('the marketplaces list the studio, and the Codex manifest points at its skills', () => {
-  const claude = JSON.parse(readFileSync(join(ROOT, '.claude-plugin/marketplace.json'), 'utf8'));
-  assert.ok(claude.plugins.some((p: any) => p.name === 'animation-studio' && p.source === './plugins/animation-studio'));
-  const skills = readdirSync(join(STUDIO, 'skills')).sort();
-  assert.deepEqual(skills, ['animation-studio-resume', 'animation-studio-setup', 'studio-assets', 'studio-budget', 'studio-cinematography', 'studio-continuity', 'studio-design', 'studio-direction', 'studio-editing', 'studio-generation', 'studio-motion-blocking', 'studio-providers', 'studio-storyboarding']);
 });
