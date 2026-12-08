@@ -72,7 +72,7 @@ Reviewed: pstack 0.15.51, [`cursor/plugins@bcb1b6a`](https://github.com/cursor/p
 | `subtract-first` | `subtract-before-you-add`, `laziness-protocol`, `minimize-reader-load`, `migrate-callers-then-delete-legacy-apis`, `outcome-oriented-execution`, the refactoring playbook | Consolidated. Added: how to prove code is dead, and that breakage during a rewrite stays off the main branch. |
 | `fix-root-causes` | `fix-root-causes`, `attack-the-premise`, `tdd`, the bug-fix playbook | Consolidated. |
 | `prove-it-works` | `prove-it-works`, `test-behavior-not-implementation`, `explain-the-number`, the core of `benchmark-checklist` | Consolidated. Reports must separate what was run from what was read. |
-| `sequence-work` | `sequence-verifiable-units`, `build-the-lever`, `guard-the-context-window`, `never-block-on-the-human`, `sharpen` | Consolidated. "Never block" became "proceed or ask". Spending, credentials, security, product direction and anything a project or contract reserves always stop for a person, and upstream's blanket permission for external actions is gone. |
+| `sequence-work` | `sequence-verifiable-units`, `build-the-lever`, `guard-the-context-window`, `never-block-on-the-human`, `sharpen` | Consolidated. "Never block" became "proceed or ask". Spending, credentials, security, product direction and anything a project or contract reserves always stop for a person, and `poteto-mode`'s blanket permission for external actions was not adopted. |
 | `encode-lessons` | `encode-lessons-in-structure`, `correct`, `reflect`, `no-prose` (inventory and enforcement) | Consolidated. Edits to skills and governance need the project's approval. |
 
 **Deferred.** Useful, but not yet worth their cost here:
@@ -95,4 +95,4 @@ Reviewed: pstack 0.15.51, [`cursor/plugins@bcb1b6a`](https://github.com/cursor/p
 
 ## License
 
-MIT, unlike the rest of this repository, because the content is adapted from MIT-licensed work: Copyright (c) 2026 Lauren Tan. The notice is in [LICENSE](LICENSE) and in every skill folder, because skill installers copy folders one at a time. It also covers the `comment-sicko` agent.
+MIT, unlike the rest of this repository, because the content is adapted from MIT-licensed work: Copyright (c) 2026 Lauren Tan. The notice is in [LICENSE](LICENSE) and in every skill folder, because skill installers copy folders one at a time. Every generated `comment-sicko` file carries it as a comment, which the model does not see.

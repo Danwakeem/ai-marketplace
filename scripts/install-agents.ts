@@ -659,7 +659,7 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     return { code: 0, out };
   }
 
-  let team: Team = { agents: [], commands: [], config: loadTeamConfig(pluginDir) };
+  let team: Team = { agents: [], commands: [], config: loadTeamConfig(pluginDir), license: '' };
   if (o.command !== 'uninstall' || o.agents) {
     try {
       team = loadTeam(pluginDir);

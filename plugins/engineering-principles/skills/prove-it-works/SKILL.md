@@ -22,7 +22,7 @@ Judge each test against two edits:
 - **Break the behavior.** If the test still passes, it proves nothing. The usual causes are a loose assertion, an expected value computed by the code under test, and an assertion about data the test built itself.
 - **Change the internals, keep the behavior.** If the test fails, it is pinned to the implementation.
 
-Keep the test that catches the first edit and survives the second. Rewrite or delete the rest. For a test you rely on, make the first edit for real, watch the test fail, then undo the edit. When you review someone else's work, do this in a copy.
+Keep the test that catches the first edit and survives the second. Within your task's scope, rewrite or delete the rest, and report the others. For a test you rely on, make the first edit for real, watch the test fail, then undo the edit. When you review someone else's work, do this in a copy.
 
 Drive the code through its public interface. Take the expected value from the requirement. Pair "this never happens" with a case where it does. Assert the error type or code that callers branch on, rather than its wording, unless the wording is the interface. Do not add tests to raise a coverage number.
 
