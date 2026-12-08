@@ -34,8 +34,7 @@ export function decide(rules, action, resource) {
   return effect;
 }
 
-// Text before a command that does not change which command runs.
-const PREFIXES = [
+const TRANSPARENT_PREFIXES = [
   /^[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S*)(?: |$)/,
   /^(?:env(?: -i)?|command(?: -p)?|time(?: -p)?|exec|nohup|builtin)(?: |$)/,
   /^timeout(?: -[ks] \S+| --[a-z-]+(?:=\S+)?)* [\d.]+[smhd]?(?: |$)/,
@@ -44,8 +43,7 @@ const PREFIXES = [
 // A wrapper with any options. Some run a command themselves (env -Sgit push), so this reading
 // is checked in addition to the one above.
 const WRAPPER_WITH_OPTIONS = /^(?:env|command|exec|nohup|time|builtin)(?: -\S+)+(?: |$)/;
-// Options between 'git' and its subcommand.
-const GIT_OPTIONS = /^git(?: (?:-[Cc]|--git-dir|--work-tree) (?:'[^']*'|"[^"]*"|[^\s'"])+| --?[A-Za-z][\w-]*(?:=\S+)?)+(?= )/;
+const GIT_GLOBAL_OPTIONS = /^git(?: (?:-[Cc]|--git-dir|--work-tree) (?:'[^']*'|"[^"]*"|[^\s'"])+| --?[A-Za-z][\w-]*(?:=\S+)?)+(?= )/;
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish']);
 
 // splitShell: split a command line into simple commands. Returns null when the text
@@ -103,7 +101,7 @@ function splitShell(text) {
   const out = [];
   for (const part of parts) {
     const written = part.trim().replace(/\s+/g, ' ');
-    const readings = [PREFIXES, [WRAPPER_WITH_OPTIONS, ...PREFIXES]].map((prefixes) => {
+    const readings = [TRANSPARENT_PREFIXES, [WRAPPER_WITH_OPTIONS, ...TRANSPARENT_PREFIXES]].map((prefixes) => {
       let p = written;
       for (let re; (re = prefixes.find((x) => x.test(p))); ) p = p.replace(re, '');
       return p;
@@ -116,7 +114,7 @@ function splitShell(text) {
       if (base === 'eval' || base === 'source' || base === '.' || base === 'xargs') return null;
       if (SHELLS.has(base) && / -[a-z]*c( |$)/.test(p)) return null;
       const named = base + p.slice(first.length);
-      for (const c of [p, named, named.replace(GIT_OPTIONS, 'git')]) candidates.add(c);
+      for (const c of [p, named, named.replace(GIT_GLOBAL_OPTIONS, 'git')]) candidates.add(c);
     }
     if (written) out.push(...candidates);
   }

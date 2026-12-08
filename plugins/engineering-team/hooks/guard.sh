@@ -19,7 +19,6 @@ done
 
 input=$(cat)
 
-# The plugin prefix ("engineering-team:", "animation-studio:", ...) is in the policy file.
 # Pure bash (no sed or head): this must work on the minimal PATH a hook may get.
 prefix=''
 if [ -n "$policy" ] && [ -r "$policy" ]; then

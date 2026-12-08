@@ -88,8 +88,6 @@ interface Desired {
 
 const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 
-// --- locations -------------------------------------------------------------
-
 function home(env: Env): string {
   const h = env.HOME;
   if (!h || !isAbsolute(h)) throw new UsageError('HOME must be set to an absolute path');
@@ -109,8 +107,6 @@ function skillsRoot(h: Harness, scope: Scope, project: string, env: Env): string
   return join(harnessRoot(h, scope, project, env), 'skills');
 }
 
-// Per-plugin state: <project>/.<plugin>/ or ~/.config/<plugin>/ (engineering-team keeps
-// its original locations, so existing installations are found unchanged).
 export function manifestPath(scope: Scope, project: string, env: Env, plugin = 'engineering-team'): string {
   if (scope === 'project') return join(project, `.${plugin}`, 'installed.json');
   return join(env.XDG_CONFIG_HOME || join(home(env), '.config'), plugin, 'installed.json');
@@ -131,14 +127,13 @@ function onPath(cmd: string, env: Env): string | null {
       accessSync(p, constants.X_OK); // fails for broken symlinks
       if (statSync(p).isFile()) return p;
     } catch {
-      /* not here */
+      continue;
     }
   }
   return null;
 }
 
 export function detect(env: Env): { harness: Harness; binary: string | null; config: boolean }[] {
-  const bins: Record<Harness, string> = { opencode: 'opencode', claude: 'claude', codex: 'codex' };
   const configDir = (h: Harness) => {
     try {
       return existsSync(harnessRoot(h, 'global', '', env));
@@ -146,10 +141,8 @@ export function detect(env: Env): { harness: Harness; binary: string | null; con
       return false; // no usable HOME: nothing to detect
     }
   };
-  return HARNESSES.map((h) => ({ harness: h, binary: onPath(bins[h], env), config: configDir(h) }));
+  return HARNESSES.map((h) => ({ harness: h, binary: onPath(h, env), config: configDir(h) }));
 }
-
-// --- models config ---------------------------------------------------------
 
 const MODEL_ID = /^[A-Za-z0-9._:/@#+-]+$/;
 
@@ -216,8 +209,6 @@ export function independenceWarnings(team: Team, h: Harness, models: Record<stri
   return [`${h}: the ${reviewer.id} shares a model family (${rf}) with ${clash.join(', ')}: ${why}`];
 }
 
-// --- desired state ---------------------------------------------------------
-
 function walk(dir: string): string[] {
   return readdirSync(dir).sort().flatMap((f) => {
     const p = join(dir, f);
@@ -256,7 +247,7 @@ export function desired(team: Team, opts: Options, selections: Selection[], env:
     }
     if (h === 'claude' && wants('guard')) {
       for (const g of ['guard.sh', 'guard.mjs']) {
-        files.push({ harness: h, component: 'guard', id: g, abs: join(root, plugin, g), content: readFileSync(join(pluginDir, 'hooks', g)), mode: 0o755 });
+        files.push({ harness: h, component: 'guard', id: g, abs: join(root, plugin, g), content: readFileSync(join(pluginDir, 'hooks', g)), mode: 0o644 });
       }
     }
     if (h === 'claude' && !wants('guard') && wants('agents')) {
@@ -274,7 +265,6 @@ export function desired(team: Team, opts: Options, selections: Selection[], env:
     }
   }
   if (errors.length) throw new EnforcementError(errors.join('\n'));
-  // Codex and OpenCode/Claude may share a skills path (e.g. .agents/skills); keep one copy.
   const seen = new Map<string, Desired>();
   for (const f of files) {
     const prev = seen.get(f.abs);
@@ -283,14 +273,12 @@ export function desired(team: Team, opts: Options, selections: Selection[], env:
   }
   const byFile = new Map<string, Desired>();
   for (const f of seen.values()) {
-    const other = byFile.get(physical(f.abs));
-    if (other && !other.content.equals(f.content)) throw new EnforcementError(`${other.harness} and ${f.harness} share ${physical(f.abs)} through a symlink, and need two different files there`);
-    byFile.set(physical(f.abs), f);
+    const other = byFile.get(withRealParent(f.abs));
+    if (other && !other.content.equals(f.content)) throw new EnforcementError(`${other.harness} and ${f.harness} share ${withRealParent(f.abs)} through a symlink, and need two different files there`);
+    byFile.set(withRealParent(f.abs), f);
   }
   return { files: [...seen.values()], notes };
 }
-
-// --- manifest --------------------------------------------------------------
 
 // A project's manifest arrives through git, so it is checked like any other input: its paths
 // decide what uninstall deletes.
@@ -353,10 +341,7 @@ function absOf(opts: Options, p: string): string {
   return opts.scope === 'global' ? p : join(opts.project, p);
 }
 
-// --- planning --------------------------------------------------------------
-
-// release: stop managing a file without deleting it.
-export type Action = 'create' | 'update' | 'unchanged' | 'adopt' | 'remove' | 'release' | 'conflict';
+export type Action = 'create' | 'update' | 'unchanged' | 'adopt' | 'remove' | 'unmanage' | 'conflict';
 
 export interface Step {
   action: Action;
@@ -371,11 +356,10 @@ function inside(root: string, path: string): boolean {
   return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
-// The path with every symlinked directory resolved, whether or not the file exists yet.
-function physical(abs: string): string {
+function withRealParent(abs: string): string {
   const parent = dirname(abs);
   if (parent === abs) return abs;
-  return join(existsSync(parent) ? realpathSync(parent) : physical(parent), basename(abs));
+  return join(existsSync(parent) ? realpathSync(parent) : withRealParent(parent), basename(abs));
 }
 
 type FileState = 'missing' | 'file' | 'other' | 'outside';
@@ -385,7 +369,7 @@ const UNMANAGEABLE: Partial<Record<FileState, string>> = {
 };
 
 function fileState(opts: Options, abs: string): FileState {
-  if (opts.scope === 'project' && !inside(realpathSync(opts.project), physical(abs))) return 'outside';
+  if (opts.scope === 'project' && !inside(realpathSync(opts.project), withRealParent(abs))) return 'outside';
   try {
     const st = lstatSync(abs);
     return st.isFile() ? 'file' : 'other';
@@ -429,13 +413,13 @@ export function planInstall(opts: Options, files: Desired[], manifest: Manifest,
 
 export function planRemove(opts: Options, entries: ManifestEntry[], manifest: Manifest): Step[] {
   const leaving = new Set(entries);
-  const stillUsed = new Set(manifest.entries.filter((e) => !leaving.has(e)).map((e) => physical(absOf(opts, e.path))));
+  const stillUsed = new Set(manifest.entries.filter((e) => !leaving.has(e)).map((e) => withRealParent(absOf(opts, e.path))));
   return entries.map((e) => {
     const abs = absOf(opts, e.path);
     const state = fileState(opts, abs);
     if (state === 'missing') return { action: 'remove', abs, entry: e, note: 'already gone' };
     if (state !== 'file') return { action: 'conflict', abs, entry: e, note: UNMANAGEABLE[state] };
-    if (stillUsed.has(physical(abs))) return { action: 'release', abs, entry: e, note: 'another installed harness uses this file through a symlink' };
+    if (stillUsed.has(withRealParent(abs))) return { action: 'unmanage', abs, entry: e, note: 'another installed harness uses this file through a symlink' };
     const have = sha256(readFileSync(abs));
     if (have === e.sha256 || opts.force) return { action: 'remove', abs, entry: e };
     return { action: 'conflict', abs, entry: e, note: 'changed since it was installed; left alone (rerun with --force to delete it)' };
@@ -444,14 +428,11 @@ export function planRemove(opts: Options, entries: ManifestEntry[], manifest: Ma
 
 const isClaude = (component: ComponentName) => (x?: { harness: Harness; component: ComponentName }) => x?.harness === 'claude' && x.component === component;
 
-// Claude Code agents are only restricted by the guard, so it stays as long as any of them does.
 function keepGuardForRemainingAgents(steps: Step[], manifest: Manifest): Step[] {
-  const gone = new Set(steps.filter((s) => s.action === 'remove' || s.action === 'release').map((s) => s.entry));
+  const gone = new Set(steps.filter((s) => s.action === 'remove' || s.action === 'unmanage').map((s) => s.entry));
   if (!manifest.entries.some((e) => isClaude('agents')(e) && !gone.has(e))) return steps;
   return steps.map((s) => (isClaude('guard')(s.entry) ? { ...s, action: 'conflict', note: 'installed agents need the guard; uninstall them first' } : s));
 }
-
-// --- applying --------------------------------------------------------------
 
 function writeAtomic(abs: string, content: Buffer, mode: number) {
   mkdirSync(dirname(abs), { recursive: true });
@@ -492,7 +473,7 @@ export function apply(opts: Options, steps: Step[], manifest: Manifest, env: Env
       const k = key(opts, s.abs);
       byPath.set(k, { harness: s.file.harness, component: s.file.component, id: s.file.id, path: k, sha256: sha256(s.file.content) });
     }
-    if (s.action === 'release') byPath.delete(s.entry!.path);
+    if (s.action === 'unmanage') byPath.delete(s.entry!.path);
     if (s.action === 'remove' && s.entry) {
       if (fileState(opts, s.abs) === 'file') unlinkSync(s.abs);
       byPath.delete(s.entry.path);
@@ -501,8 +482,6 @@ export function apply(opts: Options, steps: Step[], manifest: Manifest, env: Env
   }
   manifest.entries = [...byPath.values()];
 }
-
-// --- CLI -------------------------------------------------------------------
 
 const USAGE = `Usage: node scripts/install-agents.ts <command> [options]
 
@@ -603,8 +582,7 @@ export interface Result {
   out: string[];
 }
 
-// run: pluginDir is the team to manage; --plugin NAME selects plugins/<NAME> instead.
-export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DIR, pluginsRoot = PLUGINS_ROOT): Result {
+export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DIR): Result {
   const out: string[] = [];
   let o: Options;
   try {
@@ -614,9 +592,9 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     throw e;
   }
   if (o.plugin) {
-    pluginDir = join(pluginsRoot, o.plugin);
+    pluginDir = join(PLUGINS_ROOT, o.plugin);
     if (!existsSync(join(pluginDir, 'definitions'))) {
-      const known = readdirSync(pluginsRoot).filter((p) => existsSync(join(pluginsRoot, p, 'definitions'))).sort();
+      const known = readdirSync(PLUGINS_ROOT).filter((p) => existsSync(join(PLUGINS_ROOT, p, 'definitions'))).sort();
       return { code: 2, out: [`unknown plugin '${o.plugin}' (plugins with agents: ${known.join(', ')})`] };
     }
   }
@@ -726,7 +704,7 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
   const conflicts = steps.filter((s) => s.action === 'conflict');
   for (const s of steps) out.push(`${s.action.padEnd(9)} ${s.abs}${s.note ? `  (${s.note})` : ''}`);
   const guardConflict = o.command !== 'uninstall' && conflicts.some((s) => isClaude('guard')(s.file));
-  if (guardConflict) notes.push('claude: its agents are only restricted by the guard, so nothing is installed without it');
+  if (guardConflict) notes.push('claude: nothing is installed without the guard, which enforces the file and command rules');
   out.push(...notes);
   if (conflicts.length && (!o.skipConflicts || guardConflict)) {
     out.push(`${conflicts.length} conflict(s): nothing was changed${o.dryRun ? ' (dry run)' : ''}. Resolve them${guardConflict ? '' : ', or rerun with --skip-conflicts to apply the rest'}.`);

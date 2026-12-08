@@ -211,7 +211,6 @@ export function parseYaml(src: string): Yaml {
   return v;
 }
 
-// splitFrontmatter: "---\n<yaml>\n---\n<body>" -> [yaml, body]. Throws if absent.
 export function splitFrontmatter(text: string): { yaml: string; body: string } {
   const src = text.replace(/^﻿/, '');
   const m = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(src);

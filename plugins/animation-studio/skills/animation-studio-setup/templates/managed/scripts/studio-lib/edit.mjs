@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   StudioError, prod, rel, inside, loadDoc, loadShot, saveShot, loadTake, sha256File, writeAtomic, now, listRequests,
-  loadProduction, shotDir, saveDoc, withLock, specHash,
+  loadProduction, saveDoc, withLock, specHash,
 } from './project.mjs';
 import { probe, run, ffmpegBin, have, png, stillClip, extractFrames, contactSheet } from './media.mjs';
 import { transition } from './jobs.mjs';

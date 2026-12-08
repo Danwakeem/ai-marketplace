@@ -16,7 +16,7 @@ A bunch of AI agent skills and plugins I want to use across computers. One repo,
 
 Skills in `engineering-team`: [`work-contract`](plugins/engineering-team/skills/work-contract/SKILL.md), [`engineering-team-setup`](plugins/engineering-team/skills/engineering-team-setup/SKILL.md), [`engineering-team-resume`](plugins/engineering-team/skills/engineering-team-resume/SKILL.md).
 
-Skills in `animation-studio`: [`animation-studio-setup`](plugins/animation-studio/skills/animation-studio-setup/SKILL.md), [`animation-studio-resume`](plugins/animation-studio/skills/animation-studio-resume/SKILL.md), [`studio-direction`](plugins/animation-studio/skills/studio-direction/SKILL.md), [`studio-storyboarding`](plugins/animation-studio/skills/studio-storyboarding/SKILL.md), [`studio-design`](plugins/animation-studio/skills/studio-design/SKILL.md), [`studio-assets`](plugins/animation-studio/skills/studio-assets/SKILL.md), [`studio-cinematography`](plugins/animation-studio/skills/studio-cinematography/SKILL.md), [`studio-motion-blocking`](plugins/animation-studio/skills/studio-motion-blocking/SKILL.md), [`studio-providers`](plugins/animation-studio/skills/studio-providers/SKILL.md), [`studio-generation`](plugins/animation-studio/skills/studio-generation/SKILL.md), [`studio-continuity`](plugins/animation-studio/skills/studio-continuity/SKILL.md), [`studio-editing`](plugins/animation-studio/skills/studio-editing/SKILL.md), [`studio-budget`](plugins/animation-studio/skills/studio-budget/SKILL.md).
+The skills of [`engineering-principles`](plugins/engineering-principles/README.md#skills) and [`animation-studio`](plugins/animation-studio/README.md#the-skills) are listed in their READMEs.
 
 ## Install skills
 
@@ -71,7 +71,7 @@ The operating model:
 
 - The owner keeps authority over product, architecture, technology, spending and risk decisions. Agents recommend.
 - Every task has a budget or stopping condition, and agents checkpoint and stop when budgets or provider quotas run out.
-- A contract is immutable once work starts, except for its `status:` line. CI enforces this with `work-check contract-diff`.
+- A contract is immutable once work starts, except for its `status:` line. CI enforces this with `work-check contract-diff`, also for a contract that the same PR adds.
 - A verdict only covers the commit it names. `work-check review-gate` refuses to merge anything that changed after the review.
 - Who merges is a project setting (`merge_policy`). The default is that the owner merges.
 - Recurring checks are deterministic scripts (`work-check`, `ci-local`, `team-status`), not repeated reasoning.
@@ -251,7 +251,7 @@ It never needs another harness's history. A machine with none of the worktrees s
 1. Edit `plugins/engineering-team/definitions/<agent>.md`. The format is described in [definitions/README.md](plugins/engineering-team/definitions/README.md).
 2. `node scripts/generate-agents.ts`. This regenerates every native file and the compatibility report.
 3. `scripts/check`. This is the same as CI: the generated files are up to date, the Node tests, the shell suites, an end-to-end lifecycle on an example repository, and shellcheck.
-4. Commit the definition and the generated files together, and bump the plugin version in both plugin manifests and both marketplace entries.
+4. Commit the definition and the generated files together, and bump the plugin version in both plugin manifests and in `.claude-plugin/marketplace.json`.
 5. Machines that use the installer run `node scripts/install-agents.ts update`. Plugin users run `claude plugin update engineering-team@danwakeem-ai-marketplace` or `codex plugin marketplace upgrade`.
 
 ### What each harness supports
@@ -287,7 +287,7 @@ Tested here:
   - OpenCode 2.4 loads all four agents with their permissions, the `team-resume` command and the skills;
   - `claude plugin validate` passes, and an isolated `CLAUDE_CONFIG_DIR` installs the plugin from this marketplace with 4 agents, 4 skills and the hook;
   - Codex 0.174 (`codex debug prompt-input`) shows the `team-executive` profile instructions, the `team-*` agents as spawnable roles, and the skills;
-  - `npx skills add . --list` finds all four skills.
+  - `npx skills add . --list` finds every skill in `plugins/*/skills/`.
 - **Live guard checks** with a model. With the plugin loaded through a symlink, `engineering-team:reviewer` was asked to run `git commit`: the guard denied it. (Up to 0.1.1 the guard did not run through a symlink, and the commit succeeded.) Earlier: Claude Code loaded the plugin with `--plugin-dir`, ran `engineering-team:reviewer` as the main agent with edits auto-accepted, and was asked to write `notes.txt`. The guard blocked the call (`engineering-team (reviewer): edit …/notes.txt is denied by this agent's rules`) and no file was created.
 
 Not tested, or limited:
@@ -334,30 +334,9 @@ media sharing across machines, harness support and limitations:
 
 ---
 
-## Layout
+## Contributing
 
-```text
-.claude-plugin/marketplace.json      # Claude Code marketplace (also read by npx skills)
-.agents/plugins/marketplace.json     # Codex marketplace
-.github/workflows/ci.yml             # runs scripts/check
-plugins/<plugin>/
-  .claude-plugin/plugin.json         # Claude Code plugin manifest
-  .codex-plugin/plugin.json          # Codex plugin manifest
-  skills/<skill>/SKILL.md            # the skill (plus any scripts/, templates/, references/)
-plugins/engineering-team/            # also definitions/, generated agents, hooks/ (see above)
-plugins/engineering-principles/      # same shape, MIT-licensed (adapted from pstack)
-plugins/animation-studio/            # same shape; definitions/team.yaml names the plugin and Codex prefix
-scripts/                             # generate-agents.ts, install-agents.ts (--plugin), check
-tests/                               # node --test suites and the end-to-end lifecycle test
-```
-
-## Adding a skill
-
-1. Create `plugins/<name>/skills/<name>/SKILL.md`. The frontmatter `name` must be lowercase-hyphenated and match the folder name.
-2. Copy `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json` from an existing plugin and update them.
-3. Add an entry to both `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`.
-4. Add a row to the table above.
-5. Check discovery with `npx skills add . --list`, and run `scripts/check` (it checks that manifests stay in step).
+The repository layout, how to add a skill or change a team, and the conventions are in [AGENTS.md](AGENTS.md).
 
 ## License
 

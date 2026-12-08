@@ -7,9 +7,6 @@ import {
 } from './definitions.ts';
 import { toYaml, type Yaml } from './yaml.ts';
 
-// The engineering team's plugin name; other plugins set theirs in definitions/team.yaml.
-export const PLUGIN = 'engineering-team';
-
 export type Component = 'agent' | 'command' | 'guard' | 'profile';
 export type Status = 'native' | 'adapted' | 'prompt-only';
 
@@ -135,8 +132,6 @@ function substitute(team: Team, text: string, harness: Harness, variant: RenderC
 }
 
 function boundaries(team: Team, a: AgentDef, harness: Harness, variant: RenderContext['variant']): string {
-  const caps = capabilities(team, a, harness);
-  const enforced = caps.filter((c) => c.status !== 'prompt-only' && c.enforcement !== 'informational');
   const lines = ['## Boundaries', ''];
   lines.push(
     a.delegates_to.length
@@ -160,8 +155,8 @@ function boundaries(team: Team, a: AgentDef, harness: Harness, variant: RenderCo
     claude: `Claude Code enforces the rules above through tool restrictions and the ${team.config.plugin} guard hook; a blocked call means the rule applies, not that you should find another way.`,
     codex: `Codex cannot enforce these rules for an individual agent, so they are instructions you must follow.${a.harness.codex?.accept_prompt_only ? ` (${a.harness.codex.accept_prompt_only.reason})` : ''}`,
   };
-  lines.push(enforced.length || harness === 'codex' ? how[harness] : '');
-  return lines.join('\n').replace(/\n*$/, '\n');
+  lines.push(how[harness]);
+  return `${lines.join('\n')}\n`;
 }
 
 function instructions(team: Team, a: AgentDef, harness: Harness, variant: RenderContext['variant']): string {
@@ -180,8 +175,6 @@ function frontmatter(comment: string, fm: Record<string, Yaml>): string {
 function selected(ctx: RenderContext, id: string): boolean {
   return !ctx.only || ctx.only.includes(id);
 }
-
-// --- OpenCode -------------------------------------------------------------
 
 function renderOpenCode(team: Team, ctx: RenderContext): OutputFile[] {
   const files: OutputFile[] = [];
@@ -217,8 +210,6 @@ function renderOpenCode(team: Team, ctx: RenderContext): OutputFile[] {
   }
   return files;
 }
-
-// --- Claude Code ----------------------------------------------------------
 
 const GUARD_TOOLS = 'Edit|Write|MultiEdit|NotebookEdit|Bash|Read|Glob|Grep|Agent|Task|AskUserQuestion';
 
@@ -310,8 +301,6 @@ function renderClaude(team: Team, ctx: RenderContext): OutputFile[] {
   }
   return files;
 }
-
-// --- Codex ----------------------------------------------------------------
 
 function tomlString(s: string): string {
   return JSON.stringify(s); // JSON strings are valid TOML basic strings for the characters we emit

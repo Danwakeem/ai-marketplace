@@ -13,12 +13,12 @@
 // provider's dashboard, or confirmation that nothing was submitted, or 'lost').
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join } from 'node:path';
 import {
-  StudioError, now, prod, rel, inside, loadProduction, loadShot, saveShot, loadTake, saveTake, listTakes, nextTakeId,
+  StudioError, now, rel, inside, loadProduction, loadShot, saveShot, loadTake, saveTake, listTakes, nextTakeId,
   specHash, sha256File, hashValue, withLockAsync, withLock, credential, listRequests, writeAtomic, shotDir,
 } from './project.mjs';
-import { append, refusals, summarize, round } from './ledger.mjs';
+import { append, refusals, round } from './ledger.mjs';
 import {
   loadRegistry, getModel, estimate, capabilityProblems, adapterFor, download, authHeader, takesPrompt,
 } from './providers.mjs';
@@ -470,13 +470,18 @@ export const TRANSITIONS = {
   'awaiting-approval': ['revision', 'blocked'],
   generating: ['revision', 'blocked'],
   'in-review': ['revision', 'blocked'],
-  approved: ['edited', 'revision'],
+  approved: ['revision'],
   edited: ['revision'],
   revision: ['storyboarded', 'keyframes-ready', 'blocked'],
   blocked: ['planned', 'storyboarded', 'keyframes-ready', 'revision'],
 };
-// Set only by the tooling: awaiting-approval (request spec), generating (approve spec, or a
-// retake), in-review (a take finishes), approved (approve take).
+const SET_BY_TOOLING = {
+  'awaiting-approval': '`scripts/studio request spec`',
+  generating: 'an approved spec (or a retake with `scripts/studio generate`)',
+  'in-review': 'a finished take',
+  approved: 'the owner approving a take',
+  edited: 'rendering the locked cut (`scripts/studio render`)',
+};
 
 export function transition(shot, to, by, note = null) {
   const from = shot.doc.state.status;
@@ -485,12 +490,12 @@ export function transition(shot, to, by, note = null) {
   shot.doc.state.history.push({ at: now(), from, to, by, note });
 }
 
-export function setStatus(root, shotId, to, { by, note, approvedTimeline }) {
+export function setStatus(root, shotId, to, { by, note }) {
   return withLock(root, () => {
     const shot = loadShot(root, shotId);
     const from = shot.doc.state.status;
     if (!TRANSITIONS[from]?.includes(to)) {
-      const tool = { 'awaiting-approval': '`scripts/studio request spec`', generating: 'an approved spec (or a retake with `scripts/studio generate`)', 'in-review': 'a finished take', approved: 'the owner approving a take' }[to];
+      const tool = SET_BY_TOOLING[to];
       throw new StudioError(`${shotId}: ${from} -> ${to} is not allowed${tool ? `; ${to} is set by ${tool}` : ` (allowed: ${TRANSITIONS[from].join(', ')})`}`);
     }
     if ((to === 'blocked' || to === 'revision') && !note) throw new StudioError(`${to} needs --note with the reason`);
@@ -498,7 +503,6 @@ export function setStatus(root, shotId, to, { by, note, approvedTimeline }) {
       const missing = shot.doc.spec.keyframes.filter((k) => !k.sha256 || !existsSync(inside(root, k.path)));
       if (missing.length) throw new StudioError(`${shotId}: keyframes without a file or sha256: ${missing.map((k) => k.path).join(', ')} (\`scripts/studio spec sync\`)`);
     }
-    if (to === 'edited' && !approvedTimeline) throw new StudioError(`${shotId}: 'edited' is recorded when an approved take is rendered into a timeline (\`scripts/studio render\`)`);
     if (to === 'blocked') shot.doc.state.blocked_reason = note;
     if (to === 'revision') {
       shot.doc.state.revision_note = note;
@@ -510,13 +514,3 @@ export function setStatus(root, shotId, to, { by, note, approvedTimeline }) {
     return `${shotId}: ${from} -> ${to}`;
   });
 }
-
-export function inFlight(root) {
-  return listTakes(root).map((d) => ({ dir: d, take: loadTake(root, d) })).filter(({ take }) => IN_FLIGHT.includes(take.status) || UNRESOLVED.includes(take.status));
-}
-
-export { summarize };
-export function takeShotDir(root, take) {
-  return take.target.kind === 'shot' ? shotDir(root, take.target.shot) : dirname(inside(root, take.target.dir));
-}
-export { prod };
