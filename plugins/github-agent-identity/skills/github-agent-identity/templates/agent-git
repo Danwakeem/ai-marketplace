@@ -143,12 +143,12 @@ case $command in
     repo for-each-ref --format='%(if)%(symref)%(then)%(else)create %(refname) %(objectname)%(end)' refs/remotes/origin |
       sed '/^$/d' | isolated update-ref --stdin
     isolated fetch ${flags[@]+"${flags[@]}"} --no-tags --no-write-fetch-head "$URL" '+refs/heads/*:refs/remotes/origin/*'
-    isolated for-each-ref --format='update %(refname) %(objectname)' refs/remotes/origin | repo update-ref --stdin
     if [ "$prune" -eq 1 ]; then
       repo for-each-ref --format='%(if)%(symref)%(then)%(else)%(refname)%(end)' refs/remotes/origin | sed '/^$/d' |
         while IFS= read -r ref; do
           isolated show-ref --verify --quiet "$ref" || repo update-ref -d "$ref"
         done
     fi
+    isolated for-each-ref --format='update %(refname) %(objectname)' refs/remotes/origin | repo update-ref --stdin
     ;;
 esac

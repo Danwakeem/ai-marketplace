@@ -54,8 +54,8 @@ else
   failed=1
 fi
 
-# An id that does not exist would answer 404 and look like a rejection.
-if ! ruleset=$("$here/agent-gh" api "$repo/rulesets" --jq '.[0].id // empty'); then
+# An id that this repository does not own would answer 404 and look like a rejection.
+if ! ruleset=$("$here/agent-gh" api "$repo/rulesets?includes_parents=false" --jq '.[0].id // empty'); then
   echo "FAIL  cannot list the rulesets, so branch protection was not checked"
   failed=1
 elif [ -n "$ruleset" ]; then
