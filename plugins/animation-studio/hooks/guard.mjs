@@ -41,6 +41,9 @@ const PREFIXES = [
   /^timeout(?: -[ks] \S+| --[a-z-]+(?:=\S+)?)* [\d.]+[smhd]?(?: |$)/,
   /^(?:if|then|elif|else|while|until|do|!|\{)(?: |$)/,
 ];
+// A wrapper with any options. Some run a command themselves (env -Sgit push), so this reading
+// is checked in addition to the one above.
+const WRAPPER_WITH_OPTIONS = /^(?:env|command|exec|nohup|time|builtin)(?: -\S+)+(?: |$)/;
 // Options between 'git' and its subcommand.
 const GIT_OPTIONS = /^git(?: (?:-[Cc]|--git-dir|--work-tree) (?:'[^']*'|"[^"]*"|[^\s'"])+| --?[A-Za-z][\w-]*(?:=\S+)?)+(?= )/;
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish']);
@@ -98,18 +101,24 @@ function splitShell(text) {
   if (quote) return null;
   parts.push(cur);
   const out = [];
-  for (let p of parts) {
-    p = p.trim().replace(/\s+/g, ' ');
-    const written = p;
-    for (let re; (re = PREFIXES.find((x) => x.test(p))); ) p = p.replace(re, '');
-    if (!p) continue;
-    const first = p.split(' ')[0];
-    const base = first.includes('/') ? first.slice(first.lastIndexOf('/') + 1) : first;
-    if (base === 'eval' || base === 'source' || base === '.' || base === 'xargs') return null;
-    if (SHELLS.has(base) && / -[a-z]*c( |$)/.test(p)) return null;
+  for (const part of parts) {
+    const written = part.trim().replace(/\s+/g, ' ');
+    const readings = [PREFIXES, [WRAPPER_WITH_OPTIONS, ...PREFIXES]].map((prefixes) => {
+      let p = written;
+      for (let re; (re = prefixes.find((x) => x.test(p))); ) p = p.replace(re, '');
+      return p;
+    });
     // Always checked as written too, so that removing a prefix can add a match but never lose one.
-    const named = base + p.slice(first.length);
-    out.push(...new Set([written, p, named, named.replace(GIT_OPTIONS, 'git')]));
+    const candidates = new Set([written]);
+    for (const p of readings.filter(Boolean)) {
+      const first = p.split(' ')[0];
+      const base = first.slice(first.lastIndexOf('/') + 1);
+      if (base === 'eval' || base === 'source' || base === '.' || base === 'xargs') return null;
+      if (SHELLS.has(base) && / -[a-z]*c( |$)/.test(p)) return null;
+      const named = base + p.slice(first.length);
+      for (const c of [p, named, named.replace(GIT_OPTIONS, 'git')]) candidates.add(c);
+    }
+    if (readings.some(Boolean)) out.push(...candidates);
   }
   return out;
 }
