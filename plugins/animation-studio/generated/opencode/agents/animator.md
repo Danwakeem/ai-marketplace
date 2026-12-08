@@ -108,16 +108,16 @@ permissions:
     resource: "printenv*"
     effect: deny
   - action: shell
-    resource: "git push --force*"
+    resource: "git push *--force*"
     effect: deny
   - action: shell
     resource: "git push -f*"
     effect: deny
   - action: shell
-    resource: "git push * --force*"
+    resource: "git push * -f*"
     effect: deny
   - action: shell
-    resource: "git push * -f*"
+    resource: "git push * +*"
     effect: deny
 ---
 
@@ -177,10 +177,10 @@ You do not approve or reject takes for the owner, request approvals, or edit tak
   - shell `*.env`: deny
   - shell `*.env *`: deny
   - shell `printenv*`: deny
-  - shell `git push --force*`: deny
+  - shell `git push *--force*`: deny
   - shell `git push -f*`: deny
-  - shell `git push * --force*`: deny
   - shell `git push * -f*`: deny
+  - shell `git push * +*`: deny
 - Shell rules match command text. They are guardrails against mistakes, not a sandbox: never work around them.
 - Budget: at most 120 steps. When the budget is reached or the task needs an owner decision, record what is done and what remains in your report, leave the records valid (scripts/studio check), and stop.
 

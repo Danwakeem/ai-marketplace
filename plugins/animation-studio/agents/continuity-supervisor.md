@@ -54,6 +54,11 @@ Report to the director: the review file, the recommendation, blocking findings, 
   - shell `git checkout*`: deny
   - shell `git restore*`: deny
   - shell `git reset*`: deny
+  - shell `git clean*`: deny
+  - shell `git stash*`: deny
+  - shell `git merge *`: deny
+  - shell `git rebase*`: deny
+  - shell `git switch*`: deny
   - edit `*production/approvals/*`: deny
   - edit `*production/ledger/*`: deny
   - edit `*production/production.yaml`: deny
@@ -79,10 +84,6 @@ Report to the director: the review file, the recommendation, blocking findings, 
   - shell `*.env`: deny
   - shell `*.env *`: deny
   - shell `printenv*`: deny
-  - shell `git push --force*`: deny
-  - shell `git push -f*`: deny
-  - shell `git push * --force*`: deny
-  - shell `git push * -f*`: deny
 - Shell rules match command text. They are guardrails against mistakes, not a sandbox: never work around them.
 - Budget: at most 80 steps. When the budget is reached, finish the review with the criteria you could check, mark the rest uncertain, list the gap under limitations, and recommend escalate.
 

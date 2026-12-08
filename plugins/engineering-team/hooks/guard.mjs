@@ -10,9 +10,9 @@
 // It never grants anything: "allow" means "no objection", and Claude Code's own
 // permission flow still applies. Plain JavaScript, Node 18+, no dependencies.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 // wildcard: whole-string match; '*' matches anything including '/', '?' one character.
 export function wildcard(pattern, value) {
@@ -34,7 +34,15 @@ export function decide(rules, action, resource) {
   return effect;
 }
 
-const WRAPPERS = new Set(['env', 'command', 'exec', 'nohup', 'time', 'builtin']);
+// Text before a command that does not change which command runs.
+const PREFIXES = [
+  /^[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S*)(?: |$)/,
+  /^(?:env|command|exec|nohup|time|builtin)(?: -\S+)*(?: |$)/,
+  /^timeout(?: -\S+)* [\d.]+[smhd]?(?: |$)/,
+  /^(?:if|then|elif|else|while|until|do|!|\{)(?: |$)/,
+];
+// Options between 'git' and its subcommand.
+const GIT_OPTIONS = /^git(?: (?:-[Cc]|--git-dir|--work-tree) (?:'[^']*'|"[^"]*"|\S+)| --?[A-Za-z][\w-]*(?:=\S+)?)+(?= )/;
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish']);
 
 // splitShell: split a command line into simple commands. Returns null when the text
@@ -92,28 +100,15 @@ export function splitShell(text) {
   const out = [];
   for (let p of parts) {
     p = p.trim().replace(/\s+/g, ' ');
-    // Drop leading VAR=value assignments and transparent wrappers.
-    for (;;) {
-      const m = /^[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S*) ?/.exec(p);
-      if (m) {
-        p = p.slice(m[0].length);
-        continue;
-      }
-      const w = p.split(' ')[0];
-      if (WRAPPERS.has(w)) {
-        p = p.slice(w.length).trimStart();
-        continue;
-      }
-      break;
-    }
+    for (let re; (re = PREFIXES.find((x) => x.test(p))); ) p = p.replace(re, '');
     if (!p) continue;
     const first = p.split(' ')[0];
     const base = first.includes('/') ? first.slice(first.lastIndexOf('/') + 1) : first;
     if (base === 'eval' || base === 'source' || base === '.' || base === 'xargs') return null;
     if (SHELLS.has(base) && / -[a-z]*c( |$)/.test(p)) return null;
-    out.push(p);
-    // Also check '/usr/bin/git push' as 'git push'.
-    if (base !== first) out.push(base + p.slice(first.length));
+    // '/usr/bin/git -C dir push' is checked as written, as 'git -C dir push' and as 'git push'.
+    const named = base + p.slice(first.length);
+    out.push(...new Set([p, named, named.replace(GIT_OPTIONS, 'git')]));
   }
   return out;
 }
@@ -137,7 +132,7 @@ const STRENGTH = { allow: 0, ask: 1, deny: 2 };
 
 // evaluate: the decision for one hook input under one agent's policy.
 // prefix: the plugin's agent namespace ('engineering-team:'), from policies.json.
-export function evaluate(policy, input, env = process.env, prefix = env.ENGINEERING_TEAM_PLUGIN_PREFIX ?? 'engineering-team:') {
+export function evaluate(policy, input, env, prefix) {
   const tool = input.tool_name;
   const ti = input.tool_input || {};
   const root = resolve(env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
@@ -252,4 +247,6 @@ function main(argv) {
   process.exit(0);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main(process.argv.slice(2));
+// Both sides are resolved because a symlinked ~/.claude makes them differ, and a guard that
+// does not run exits 0, which Claude Code reads as "no objection".
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main(process.argv.slice(2));

@@ -101,7 +101,7 @@ test('guard: no agent approves, edits approvals, the ledger, settings or takes, 
   const cs = 'continuity-supervisor';
   assert.equal(call(cs, 'Write', { file_path: '/film/production/scenes/sc01/shots/sh010/reviews/t001-r1.yaml' }), 'allow');
   assert.equal(call(cs, 'Write', { file_path: '/film/production/scenes/sc01/shots/sh010/shot.yaml' }), 'deny');
-  for (const c of ['scripts/studio generate sc01-sh010 --prompt x', 'scripts/studio take reject sc01-sh010/t001 --reason x', 'rm production/scenes/sc01/shots/sh010/takes/t001/output-1.mp4', 'git commit -m x', 'scripts/studio request take sc01-sh010 t001']) {
+  for (const c of ['scripts/studio generate sc01-sh010 --prompt x', 'scripts/studio take reject sc01-sh010/t001 --reason x', 'rm production/scenes/sc01/shots/sh010/takes/t001/output-1.mp4', 'git commit -m x', 'git clean -fd', 'git stash', 'git merge x', 'git switch main', 'scripts/studio request take sc01-sh010 t001']) {
     assert.equal(call(cs, 'Bash', { command: c }), 'deny', c);
   }
   assert.equal(call(cs, 'Bash', { command: 'scripts/studio frames sc01-sh010 t001' }), 'allow');
