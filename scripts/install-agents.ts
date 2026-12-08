@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 // Install, update, list and uninstall a team's native agents, commands, skills and guard
-// for OpenCode, Claude Code and Codex, globally or in one project. The team is a plugin
-// with canonical definitions: engineering-team (the default) or animation-studio
-// (--plugin). Each plugin keeps its own manifest, so the teams never manage each
-// other's files.
+// for OpenCode, Claude Code and Codex, globally or in one project. The team is any plugin
+// with canonical definitions (--plugin; default engineering-team). Each plugin keeps its
+// own manifest, so the teams never manage each other's files.
 // Run `node scripts/install-agents.ts --help`. Node 22.18+ (TypeScript type stripping); no dependencies.
 //
 // Safety: every file the installer writes is recorded with its sha256 in a manifest.
@@ -507,7 +506,7 @@ export function apply(opts: Options, steps: Step[], manifest: Manifest, env: Env
 
 const USAGE = `Usage: node scripts/install-agents.ts <command> [options]
 
-Manages one team per run: --plugin engineering-team (default) or animation-studio.
+Manages one plugin per run: any directory in plugins/ that has definitions/.
 
 Commands:
   detect      show which harnesses are installed
@@ -518,7 +517,7 @@ Commands:
   uninstall   delete managed files that were not changed locally
 
 Options:
-  --plugin NAME       the team: engineering-team (default) or animation-studio
+  --plugin NAME       the plugin to manage (default: engineering-team)
   --harness H[,H]     opencode, claude, codex, all, or auto (default: auto = detected)
   --scope S           global (default) or project
   --project DIR       project root for --scope project (default: the current git repository)
@@ -660,7 +659,7 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
     return { code: 0, out };
   }
 
-  let team: Team = { agents: [], commands: [], config: loadTeamConfig(pluginDir) };
+  let team: Team = { agents: [], commands: [], config: loadTeamConfig(pluginDir), license: '' };
   if (o.command !== 'uninstall' || o.agents) {
     try {
       team = loadTeam(pluginDir);
