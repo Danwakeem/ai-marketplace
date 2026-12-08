@@ -5,7 +5,7 @@
 # points at a commit that cannot exist.
 #
 # Usage: scripts/agent-identity.live-check OTHER-OWNER/REPO
-#   OTHER-OWNER/REPO: another repository of the founder, to show the token cannot
+#   OTHER-OWNER/REPO: another repository of the owner, to show the token cannot
 #   write to it (and cannot read it, if it is private).
 #
 # Not covered here, because it needs a throwaway PR: open one with a failing
@@ -14,7 +14,6 @@ set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=repos/__OWNER__/__REPO__
-ruleset=$repo/rulesets/28587790
 [ $# -eq 1 ] || {
   echo "usage: agent-identity.live-check OTHER-OWNER/REPO" >&2
   exit 2
@@ -28,7 +27,7 @@ failed=0
 probe() {
   local status input=()
   [ "$3" = GET ] || input=(--input -)
-  status=$(printf '%s' "${5-}" | "$here/agent-gh" api --include --method "$3" "$4" "${input[@]}" 2>/dev/null |
+  status=$(printf '%s' "${5-}" | "$here/agent-gh" api --include --method "$3" "$4" ${input[@]+"${input[@]}"} 2>/dev/null |
     awk 'NR == 1 { print $2 }')
   # shellcheck disable=SC2254 # $2 is a pattern
   case $status in
@@ -55,8 +54,15 @@ else
   failed=1
 fi
 
-probe "read the main ruleset (allowed or denied)" '[24]0[034]' GET "$ruleset"
-probe "update the main ruleset is rejected" '40[34]' PUT "$ruleset" '{}'
+# An id that does not exist would answer 404 and look like a rejection.
+if ! ruleset=$("$here/agent-gh" api "$repo/rulesets" --jq '.[0].id // empty'); then
+  echo "FAIL  cannot list the rulesets, so branch protection was not checked"
+  failed=1
+elif [ -n "$ruleset" ]; then
+  probe "update ruleset $ruleset is rejected" '40[34]' PUT "$repo/rulesets/$ruleset" '{}'
+else
+  echo "SKIP  no ruleset is visible in this repository: branch protection was not checked"
+fi
 # The body must be well formed: GitHub validates it before checking permission,
 # so an empty one gets 422 even where the token has no access. Here 422 means
 # "allowed to write, but that commit does not exist" (the control).

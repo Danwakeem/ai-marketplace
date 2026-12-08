@@ -9,7 +9,7 @@
 # Every other command runs in the repository with all transports disabled.
 #
 #   agent-git [-C DIR] push [-q] [-u] [origin [BRANCH|SRC:DST]]
-#   agent-git [-C DIR] fetch [-q] [origin]
+#   agent-git [-C DIR] fetch [-q] [--prune] [origin]
 #   agent-git [-C DIR] ls-remote [--exit-code|--heads|--tags|-q] [origin [PATTERN...]]
 #   agent-git ANY-OTHER-GIT-COMMAND
 set +x # never trace the token, even under 'bash -x'
@@ -54,7 +54,7 @@ case ${1-} in
   push | fetch | ls-remote) command=$1 && shift ;;
   *)
     # An empty allow-list beats any protocol.*.allow setting, so pull, clone,
-    # aliases and the like cannot reach a remote with the founder's credentials.
+    # aliases and the like cannot reach a remote with the owner's credentials.
     export GIT_ALLOW_PROTOCOL=none
     exec git ${dirs[@]+"${dirs[@]}"} -c credential.helper= -c core.askPass= \
       -c commit.gpgSign=false -c tag.gpgSign=false "$@"
@@ -64,11 +64,12 @@ esac
 # repo ARGS...: local git in the repository the caller chose.
 repo() { git ${dirs[@]+"${dirs[@]}"} "$@"; }
 
-flags=() args=() upstream=0
+flags=() args=() upstream=0 prune=0
 while [ $# -gt 0 ]; do
   case $command:$1 in
     push:-u | push:--set-upstream) upstream=1 ;;
     *:-q | *:--quiet) flags+=(--quiet) ;;
+    fetch:-p | fetch:--prune) prune=1 flags+=(--prune) ;;
     ls-remote:--exit-code | ls-remote:--heads | ls-remote:--branches | ls-remote:--tags) flags+=("$1") ;;
     *:-*) die "$command: option '$1' is not supported" ;;
     *) args+=("$1") ;;
@@ -143,5 +144,11 @@ case $command in
       sed '/^$/d' | isolated update-ref --stdin
     isolated fetch ${flags[@]+"${flags[@]}"} --no-tags --no-write-fetch-head "$URL" '+refs/heads/*:refs/remotes/origin/*'
     isolated for-each-ref --format='update %(refname) %(objectname)' refs/remotes/origin | repo update-ref --stdin
+    if [ "$prune" -eq 1 ]; then
+      repo for-each-ref --format='%(if)%(symref)%(then)%(else)%(refname)%(end)' refs/remotes/origin | sed '/^$/d' |
+        while IFS= read -r ref; do
+          isolated show-ref --verify --quiet "$ref" || repo update-ref -d "$ref"
+        done
+    fi
     ;;
 esac

@@ -44,12 +44,13 @@ cat >"$TMP/bin/curl" <<'EOF'
 printf '%s\n' "$*" >>"$STUB/curl.args"
 cat >"$STUB/curl.stdin"
 url=${!#}
+repos=${STUB_REPOS-'{"full_name":"__OWNER__/__REPO__"}'}
 case $url in
   */installation) printf '{"id":77}\n%s' "${STUB_INSTALL_STATUS:-200}" ;;
   */access_tokens)
     printf '{"token":"%s","expires_at":"%s","repositories":[%s]}\n201' "$STUB_TOKEN" \
       "$(jq -rn 'now + 3600 | floor | todate')" \
-      "${STUB_REPOS:-{\"full_name\":\"__OWNER__/__REPO__\"\}}"
+      "$repos"
     ;;
   *) printf '{}\n404' ;;
 esac
@@ -61,6 +62,9 @@ printf '%s' "${GH_TOKEN-}" >"$STUB/gh.token"
 printf '%s|%s|%s|%s' "${GITHUB_TOKEN-unset}" "${GH_HOST-}" "${GIT_SSH_COMMAND-}" "${GIT_ALLOW_PROTOCOL-}" >"$STUB/gh.env"
 case $* in
   'api users/'*) echo 4242 ;;
+  *'/rulesets --jq '*) echo "${STUB_RULESET-}" ;;
+  *'--method PUT '*/rulesets/41*) echo "HTTP/2.0 ${STUB_RULESET_UPDATE-403} status" ;;
+  *'--method '*) echo "HTTP/2.0 404 Not Found" ;;
 esac
 exit "${STUB_GH_EXIT:-0}"
 EOF
@@ -193,7 +197,7 @@ done
 
 # --- agent-gh ---
 reset
-GITHUB_TOKEN=FAKE-founder GH_HOST=example.com run agent-gh pr view 5 --json 'a b'
+GITHUB_TOKEN=FAKE-owner GH_HOST=example.com run agent-gh pr view 5 --json 'a b'
 check "agent-gh passes arguments through" [ "$(cat "$STUB/gh.args")" = "pr view 5 --json a b" ]
 check "agent-gh gives gh the bot token" [ "$(cat "$STUB/gh.token")" = "$FAKE" ]
 check "agent-gh pins host, drops other tokens, gives gh's git no transport" \
@@ -204,17 +208,17 @@ check "agent-gh keeps gh's exit code" [ "$code" -eq 4 ]
 
 # --- agent-git ---
 reset
-# The founder's setup: own identity, signing, a credential helper and an SSH remote.
+# The owner's setup: own identity, signing, a credential helper and an SSH remote.
 cat >"$HOME/.gitconfig" <<'EOF'
 [user]
-	name = Founder
-	email = founder@example.com
+	name = Owner
+	email = owner@example.com
 [commit]
 	gpgsign = true
 [credential]
-	helper = "!f() { echo username=founder; echo password=FAKE-founder; }; f"
+	helper = "!f() { echo username=owner; echo password=FAKE-owner; }; f"
 [credential "https://github.com"]
-	helper = "!f() { echo username=founder; echo password=FAKE-founder; }; f"
+	helper = "!f() { echo username=owner; echo password=FAKE-owner; }; f"
 EOF
 git init --quiet "$TMP/repo"
 cd "$TMP/repo" || exit 1
@@ -294,7 +298,7 @@ $t"
   check "$1: goes to the fixed URL only" [ "$(grep '^url=' <<<"$t" | sort -u)" = "url=$url" ]
   check "$1: sends the commit" has "$t" "pushed=$sha:refs/heads/"
   check "$1: authenticates with the bot token" has "$t" "password=$FAKE"
-  check "$1: no founder credential or header" lacks "$t" FOUNDER
+  check "$1: no owner credential or header" lacks "$t" OWNER-LOGIN
   check "$1: no extra header at all" [ "$(grep '^header=' <<<"$t" | sort -u)" = "header=" ]
   check "$1: no netrc in reach" lacks "$t" "netrc in reach"
 }
@@ -309,22 +313,22 @@ check "push prints no token" lacks "$(cat "$TMP/out" "$TMP/err")" "$FAKE"
 
 # Regression (review round 1, blocker 1): stored headers and helpers.
 restore
-helper='!f() { echo username=FOUNDER; echo password=FOUNDER; }; f'
+helper='!f() { echo username=OWNER-LOGIN; echo password=OWNER-LOGIN; }; f'
 for scope in "" ".https://github.com" ".https://github.com/" ".$url"; do
-  git config "http$scope.extraHeader" "Authorization: basic FOUNDER"
+  git config "http$scope.extraHeader" "Authorization: basic OWNER-LOGIN"
   git config "credential$scope.helper" "$helper"
 done
-git config "credential.$url.username" FOUNDER
-printf '[http "%s"]\n\textraHeader = Authorization: basic FOUNDER\n' "$url" >"$TMP/included"
+git config "credential.$url.username" OWNER-LOGIN
+printf '[http "%s"]\n\textraHeader = Authorization: basic OWNER-LOGIN\n' "$url" >"$TMP/included"
 git config include.path "$TMP/included"
-git config --global "http.$url.extraHeader" "Authorization: basic FOUNDER"
-GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$url.extraHeader" GIT_CONFIG_VALUE_0='Authorization: FOUNDER' \
-  GIT_CONFIG_PARAMETERS="'http.extraHeader'='Authorization: FOUNDER'" \
+git config --global "http.$url.extraHeader" "Authorization: basic OWNER-LOGIN"
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$url.extraHeader" GIT_CONFIG_VALUE_0='Authorization: OWNER-LOGIN' \
+  GIT_CONFIG_PARAMETERS="'http.extraHeader'='Authorization: OWNER-LOGIN'" \
   run agent-git push origin "$branch"
 pushed_as_bot "planted headers and helpers"
 
 restore
-echo 'machine github.com login FOUNDER password FOUNDER' >"$HOME/.netrc"
+echo 'machine github.com login OWNER-LOGIN password OWNER-LOGIN' >"$HOME/.netrc"
 run agent-git push origin "$branch"
 pushed_as_bot "netrc"
 
@@ -340,15 +344,15 @@ redirected() { # redirected LABEL: with the rules just planted, push as usual
   restore
 }
 restore
-git config remote.origin.pushurl https://github.com/example/FOUNDER.git
+git config remote.origin.pushurl https://github.com/example/OWNER-LOGIN.git
 redirected "origin.pushurl"
-git config url.https://example.invalid/FOUNDER/.pushInsteadOf https://github.com/
+git config url.https://example.invalid/OWNER-LOGIN/.pushInsteadOf https://github.com/
 redirected "pushInsteadOf"
-git config url.https://example.invalid/FOUNDER/.insteadOf https://github.com/
+git config url.https://example.invalid/OWNER-LOGIN/.insteadOf https://github.com/
 redirected "insteadOf"
-git config --global url.https://example.invalid/FOUNDER/.insteadOf "$url"
+git config --global url.https://example.invalid/OWNER-LOGIN/.insteadOf "$url"
 redirected "global insteadOf"
-git config "remote.$url.pushurl" https://example.invalid/FOUNDER.git
+git config "remote.$url.pushurl" https://example.invalid/OWNER-LOGIN.git
 redirected "a remote named like the URL"
 
 restore
@@ -384,16 +388,31 @@ done
 restore
 other=$(git commit-tree -m other "HEAD^{tree}")
 printf '%s refs/heads/main\n' "$other" >"$STUB/refs"
-git config remote.origin.url https://example.invalid/FOUNDER.git
-git config "http.$url.extraHeader" "Authorization: basic FOUNDER"
+git config remote.origin.url https://example.invalid/OWNER-LOGIN.git
+git config "http.$url.extraHeader" "Authorization: basic OWNER-LOGIN"
 run agent-git fetch origin
 check "fetch succeeds" [ "$code" -eq 0 ]
 check "fetch updates origin's tracking refs" [ "$(git rev-parse refs/remotes/origin/main)" = "$other" ]
-check "fetch uses the fixed URL and no founder settings" lacks "$(transport)" FOUNDER
+git update-ref refs/remotes/origin/gone "$other"
+run agent-git fetch --prune --quiet origin # as team-status calls it
+check "fetch --prune succeeds" [ "$code" -eq 0 ]
+check "fetch --prune drops a branch the remote deleted" [ -z "$(git for-each-ref refs/remotes/origin/gone)" ]
+check "fetch --prune keeps the others" [ "$(git rev-parse refs/remotes/origin/main)" = "$other" ]
+check "fetch uses the fixed URL and no owner settings" lacks "$(transport)" OWNER-LOGIN
 run agent-git ls-remote --exit-code origin refs/heads/main
 check "ls-remote lists the remote's refs" has "$out" "$other"
-check "ls-remote uses no founder settings" lacks "$(transport)" FOUNDER
+check "ls-remote uses no owner settings" lacks "$(transport)" OWNER-LOGIN
 check "no temporary git directory is left" [ -z "$(ls -A "$TMPDIR")" ]
+
+# --- agent-identity.live-check: the ruleset probe ---
+live_check() { # live_check LABEL WANTED-OUTPUT, with STUB_* set by the caller
+  run agent-identity.live-check other/repo
+  check "live-check: $1" has "$out" "$2"
+}
+STUB_RULESET=41 STUB_RULESET_UPDATE=403 live_check "a rejected update passes" "PASS  update ruleset 41 is rejected: HTTP 403"
+STUB_RULESET=41 STUB_RULESET_UPDATE=200 live_check "a token that can change the ruleset fails" "FAIL  update ruleset 41"
+STUB_RULESET='' live_check "no ruleset is not a pass" "SKIP  no ruleset is visible"
+STUB_GH_EXIT=1 live_check "an unreadable list is not a pass" "FAIL  cannot list the rulesets"
 restore
 unset GIT_EXEC_PATH
 

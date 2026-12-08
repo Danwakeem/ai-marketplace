@@ -13,7 +13,7 @@
       "name": "github-agent-identity",
       "source": "./plugins/github-agent-identity",
       "description": "Give a repo's AI agents their own GitHub App bot identity: short-lived, repo-scoped tokens, bot-attributed commits and PRs, no branch-protection bypass.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": {
         "name": "Danwakeem",
         "url": "https://github.com/Danwakeem"
