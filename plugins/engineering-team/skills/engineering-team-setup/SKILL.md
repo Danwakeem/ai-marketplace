@@ -84,7 +84,7 @@ It records the tooling it manages in `.engineering-team/managed.lock`. It prints
 - **`scripts/ci-project`:** replace the placeholder with the agreed commands and remove the `engineering-team: unconfigured` marker. If the project has no code yet, set `project_checks=none` in the config.
 - **CI workflow:** add the toolchain setup steps `scripts/ci-project` needs, pinned to versions.
 - **`.engineering-team/config`:**
-  - set `git_cmd` and `gh_cmd` (`scripts/agent-git` and `scripts/agent-gh` with the GitHub identity);
+  - set `git_cmd` and `gh_cmd` (`scripts/agent-git` and `scripts/agent-gh` with the GitHub identity). With wrappers, recommend that the owner installs the agents at project scope for OpenCode (`install-agents.ts install --scope project`), and runs `update --scope project` after any change to these two lines. A global OpenCode install cannot read this file, so its reviewer keeps raw `gh`, which acts as the owner;
   - set `review_command` for cross-family review, for example `codex exec --profile team-reviewer` when the authors run in Claude Code;
   - set `merge_policy` only as the owner decided.
 - **Models:** for OpenCode, the owner may pin models per project in `opencode.jsonc` (`"agents": {"reviewer": {"model": "provider/model"}}`), or per installation with `install-agents.ts --config`. Never commit credentials or API keys.

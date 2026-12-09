@@ -63,9 +63,14 @@ Use `git_cmd` and `gh_cmd` from `.engineering-team/config` for every commit, pus
   - shell `gh pr merge *--admin*`: deny
   - shell `*agent-gh pr merge *--admin*`: deny
   - shell `git push *--force*`: deny
+  - shell `*agent-git push *--force*`: deny
   - shell `git push -f*`: deny
+  - shell `*agent-git push -f*`: deny
   - shell `git push * -f*`: deny
+  - shell `*agent-git push * -f*`: deny
   - shell `git push * +*`: deny
+  - shell `*agent-git push * +*`: deny
+- This copy was installed without a project's `.engineering-team/config`, and does not know whether `gh` and `git` run through wrappers: its rules cover them both raw and through `scripts/agent-gh` and `scripts/agent-git`. Where `gh_cmd` or `git_cmd` names a wrapper, use only the wrapper: raw `gh`, `git commit`, `git push`, `git pull`, `git merge`, `git rebase`, `git cherry-pick`, `git revert` and `git tag` act as the owner.
 - Shell rules match command text. They are guardrails against mistakes, not a sandbox: never work around them.
 - Budget: at most 100 steps. When the contract's budget or stopping condition is reached, or a criterion looks wrong or impossible, write result.md with what remains and stop.
 

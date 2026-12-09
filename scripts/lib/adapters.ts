@@ -6,6 +6,7 @@ import {
   BUILTIN_AGENTS, HARNESSES, harnessName, type AgentDef, type Harness, type Rule, type Team,
 } from './definitions.ts';
 import { toYaml, type Yaml } from './yaml.ts';
+import { expandRules, OWNER_COMMANDS, UNKNOWN_IDENTITY } from '../../plugins/engineering-team/hooks/guard.mjs';
 
 export type Component = 'agent' | 'command' | 'guard' | 'profile';
 export type Status = 'native' | 'adapted' | 'prompt-only';
@@ -21,6 +22,15 @@ export interface RenderContext {
   guardDir?: string;
   // Limit output to these agent ids (commands are kept only if their agent is selected).
   only?: string[];
+  // The project's GitHub identity (gh_cmd, git_cmd), read by a project-scope install. Missing:
+  // unknown, as for the plugin and global installs. Claude Code ignores it: its guard reads the
+  // project's config on every call.
+  identity?: Identity;
+}
+
+export interface Identity {
+  gh: string | null;
+  git: string | null;
 }
 
 export interface OutputFile {
@@ -94,6 +104,15 @@ export function capabilities(team: Team, a: AgentDef, harness: Harness): Capabil
     const m = { opencode: ['native', `\`${OPENCODE_ACTION[r.action]}\` permission rule`], claude: ['adapted', 'guard hook (PreToolUse, onFailure: block)'], codex: ['prompt-only', 'Codex agents inherit the parent sandbox; no per-agent rules'] } as const;
     caps.push({ capability: label, status: m[harness][0], detail: m[harness][1], enforcement: r.level });
   }
+  if (team.config.identity_config) {
+    const cfg = team.config.identity_config;
+    const i = {
+      opencode: ['native', `shell rules built from \`${cfg}\` by a project-scope install (a global install cannot read it)`],
+      claude: ['adapted', `guard hook, which reads \`${cfg}\` on every call`],
+      codex: ['prompt-only', 'Codex agents inherit the parent sandbox; no per-agent rules'],
+    } as const;
+    caps.push({ capability: 'GitHub identity: raw `gh` and owner `git` commands denied when `gh_cmd` or `git_cmd` names a wrapper', status: i[harness][0], detail: i[harness][1], enforcement: 'guardrail' });
+  }
   if (a.budget.max_steps) {
     const b = { opencode: ['native', '`steps`'], claude: ['native', '`maxTurns`'], codex: ['prompt-only', 'no per-agent step limit'] } as const;
     caps.push({ capability: `step budget (${a.budget.max_steps})`, status: b[harness][0], detail: b[harness][1], enforcement: 'informational' });
@@ -131,7 +150,34 @@ function substitute(team: Team, text: string, harness: Harness, variant: RenderC
   return text.replace(/\{\{agent:([a-z0-9-]+)\}\}/g, (_, id) => agentName(team, id, harness, variant));
 }
 
-function boundaries(team: Team, a: AgentDef, harness: Harness, variant: RenderContext['variant']): string {
+// rulesFor: an agent's rules as a harness applies them. Claude Code's guard resolves {{gh}} and
+// {{git}} on every call, so its rules keep them, shown as <gh_cmd> and <git_cmd>.
+export function rulesFor(team: Team, a: AgentDef, harness: Harness, identity: Identity = UNKNOWN_IDENTITY): Rule[] {
+  if (!team.config.identity_config) return a.permissions;
+  if (harness === 'claude') return a.permissions.map((r) => ({ ...r, resource: r.resource.replace(/^\{\{(gh|git)\}\}/, '<$1_cmd>') }));
+  return expandRules(a.permissions, identity);
+}
+
+function ownerCommands(tools: string[]): string {
+  const all = tools.flatMap((t) => OWNER_COMMANDS[t as 'gh' | 'git']).map((c: string) => `\`${c.replace(/ \*$/, '')}\``);
+  return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}` : all[0];
+}
+
+function identityNote(team: Team, harness: Harness, identity: Identity): string {
+  const cfg = team.config.identity_config;
+  if (!cfg) return '';
+  if (harness === 'claude') {
+    return `- \`<gh_cmd>\` and \`<git_cmd>\` are \`gh_cmd\` and \`git_cmd\` in \`${cfg}\` (\`gh\` and \`git\` when unset). The guard reads them on every call: a deny covers the raw command and every wrapper, an allow only the configured command. When one names a wrapper, these raw commands act as the owner and are denied as well: ${ownerCommands(['gh', 'git'])}.`;
+  }
+  if (identity.gh === null || identity.git === null) {
+    return `- This copy was installed without a project's \`${cfg}\`, and does not know whether \`gh\` and \`git\` run through wrappers: its rules cover them both raw and through \`scripts/agent-gh\` and \`scripts/agent-git\`. Where \`gh_cmd\` or \`git_cmd\` names a wrapper, use only the wrapper: raw ${ownerCommands(['gh', 'git'])} act as the owner.${harness === 'opencode' ? ' Installing the team at project scope enforces this.' : ''}`;
+  }
+  const wrapped = (['gh', 'git'] as const).filter((t) => identity[t] !== t);
+  const built = `- Built from \`${cfg}\`: \`gh_cmd=${identity.gh}\`, \`git_cmd=${identity.git}\`.`;
+  return wrapped.length ? `${built} Raw ${ownerCommands([...wrapped])} act as the owner, so the last rules above deny them.` : built;
+}
+
+function boundaries(team: Team, a: AgentDef, harness: Harness, variant: RenderContext['variant'], identity: Identity = UNKNOWN_IDENTITY): string {
   const lines = ['## Boundaries', ''];
   lines.push(
     a.delegates_to.length
@@ -143,9 +189,12 @@ function boundaries(team: Team, a: AgentDef, harness: Harness, variant: RenderCo
       ? '- You may ask the owner questions directly.'
       : '- Do not ask the owner questions. Report what you need to whoever delegated to you, and stop.',
   );
-  if (a.permissions.length) {
+  const rules = rulesFor(team, a, harness, identity);
+  if (rules.length) {
     lines.push('- File and command rules, in order; the last matching rule wins (`*` matches any characters, including `/`):');
-    for (const r of a.permissions) lines.push(`  - ${r.action} \`${r.resource}\`: ${r.effect}`);
+    for (const r of rules) lines.push(`  - ${r.action} \`${r.resource}\`: ${r.effect}`);
+    const note = identityNote(team, harness, identity);
+    if (note) lines.push(note);
     lines.push('- Shell rules match command text. They are guardrails against mistakes, not a sandbox: never work around them.');
   }
   lines.push(`- Budget: ${a.budget.max_steps ? `at most ${a.budget.max_steps} steps. ` : ''}${a.budget.stop_when}`);
@@ -159,8 +208,8 @@ function boundaries(team: Team, a: AgentDef, harness: Harness, variant: RenderCo
   return `${lines.join('\n')}\n`;
 }
 
-function instructions(team: Team, a: AgentDef, harness: Harness, variant: RenderContext['variant']): string {
-  return `${substitute(team, a.body, harness, variant).replace(/\s*$/, '\n')}\n${boundaries(team, a, harness, variant)}`;
+function instructions(team: Team, a: AgentDef, harness: Harness, variant: RenderContext['variant'], identity?: Identity): string {
+  return `${substitute(team, a.body, harness, variant).replace(/\s*$/, '\n')}\n${boundaries(team, a, harness, variant, identity)}`;
 }
 
 function header(team: Team, file: string): string {
@@ -184,7 +233,7 @@ function renderOpenCode(team: Team, ctx: RenderContext): OutputFile[] {
     perms.push({ action: 'subagent', resource: '*', effect: 'deny' });
     for (const d of a.delegates_to) perms.push({ action: 'subagent', resource: agentName(team, d, 'opencode'), effect: 'allow' });
     if (!a.ask_user) perms.push({ action: 'question', resource: '*', effect: 'deny' });
-    for (const r of a.permissions) perms.push({ action: OPENCODE_ACTION[r.action], resource: r.resource, effect: r.effect });
+    for (const r of rulesFor(team, a, 'opencode', ctx.identity)) perms.push({ action: OPENCODE_ACTION[r.action], resource: r.resource, effect: r.effect });
     const fm: Record<string, Yaml> = { description: a.description, mode: a.mode };
     if (ctx.models[a.id]) fm.model = ctx.models[a.id];
     if (a.harness.opencode?.color) fm.color = a.harness.opencode.color;
@@ -192,7 +241,7 @@ function renderOpenCode(team: Team, ctx: RenderContext): OutputFile[] {
     fm.permissions = perms;
     files.push({
       path: `agents/${localName(team, a.id, 'opencode')}.md`,
-      content: frontmatter(header(team, a.file), fm) + '\n' + instructions(team, a, 'opencode', 'standalone'),
+      content: frontmatter(header(team, a.file), fm) + '\n' + instructions(team, a, 'opencode', 'standalone', ctx.identity),
       component: 'agent',
       id: a.id,
     });
@@ -216,6 +265,7 @@ const GUARD_TOOLS = 'Edit|Write|MultiEdit|NotebookEdit|Bash|Read|Glob|Grep|Agent
 export interface GuardPolicy {
   version: 1;
   plugin_prefix: string;
+  identity_config?: string; // the guard resolves {{gh}} and {{git}} from this project file
   agents: Record<string, { delegates: string[]; ask_user: boolean; rules: { action: string; resource: string; effect: string }[] }>;
 }
 
@@ -229,7 +279,7 @@ export function guardPolicy(team: Team): GuardPolicy {
       rules: a.permissions.map((r) => ({ action: r.action, resource: r.resource, effect: r.effect })),
     };
   }
-  return { version: 1, plugin_prefix: `${team.config.plugin}:`, agents };
+  return { version: 1, plugin_prefix: `${team.config.plugin}:`, ...(team.config.identity_config ? { identity_config: team.config.identity_config } : {}), agents };
 }
 
 function renderClaude(team: Team, ctx: RenderContext): OutputFile[] {
@@ -316,7 +366,7 @@ function renderCodex(team: Team, ctx: RenderContext): OutputFile[] {
   for (const a of team.agents) {
     if (!selected(ctx, a.id)) continue;
     const name = localName(team, a.id, 'codex');
-    const text = instructions(team, a, 'codex', 'standalone');
+    const text = instructions(team, a, 'codex', 'standalone', ctx.identity);
     const model = ctx.models[a.id] ? `model = ${tomlString(ctx.models[a.id])}\n` : '';
     if (a.mode === 'subagent') {
       files.push({

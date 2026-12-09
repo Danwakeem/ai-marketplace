@@ -26,82 +26,55 @@ permissions:
     resource: "*"
     effect: deny
   - action: shell
-    resource: "git commit *"
+    resource: "{{git}} commit *"
     effect: deny
   - action: shell
-    resource: "git push *"
+    resource: "{{git}} push *"
     effect: deny
   - action: shell
-    resource: "git merge *"
+    resource: "{{git}} merge *"
     effect: deny
   - action: shell
-    resource: "git rebase *"
+    resource: "{{git}} rebase *"
     effect: deny
   - action: shell
-    resource: "git reset *"
+    resource: "{{git}} reset *"
     effect: deny
   - action: shell
-    resource: "git checkout *"
+    resource: "{{git}} checkout *"
     effect: deny
   - action: shell
-    resource: "git switch *"
+    resource: "{{git}} switch *"
     effect: deny
   - action: shell
-    resource: "git stash *"
+    resource: "{{git}} stash *"
     effect: deny
   - action: shell
-    resource: "git restore *"
+    resource: "{{git}} restore *"
     effect: deny
   - action: shell
-    resource: "git clean *"
+    resource: "{{git}} clean *"
     effect: deny
   - action: shell
-    resource: "gh *"
+    resource: "{{gh}} *"
     effect: deny
   - action: shell
-    resource: "gh pr view *"
+    resource: "{{gh}} pr view *"
     effect: allow
   - action: shell
-    resource: "gh pr diff *"
+    resource: "{{gh}} pr diff *"
     effect: allow
   - action: shell
-    resource: "gh pr checks *"
+    resource: "{{gh}} pr checks *"
     effect: allow
   - action: shell
-    resource: "gh pr comment *"
+    resource: "{{gh}} pr comment *"
     effect: allow
   - action: shell
-    resource: "gh run view *"
+    resource: "{{gh}} run view *"
     effect: allow
   - action: shell
-    resource: "gh run list *"
-    effect: allow
-  - action: shell
-    resource: "*agent-git commit*"
-    effect: deny
-  - action: shell
-    resource: "*agent-git push*"
-    effect: deny
-  - action: shell
-    resource: "*agent-gh *"
-    effect: deny
-  - action: shell
-    resource: "*agent-gh pr view*"
-    effect: allow
-  - action: shell
-    resource: "*agent-gh pr diff*"
-    effect: allow
-  - action: shell
-    resource: "*agent-gh pr checks*"
-    effect: allow
-  - action: shell
-    resource: "*agent-gh pr comment*"
-    effect: allow
-  - action: shell
-    resource: "*agent-gh run view*"
-    effect: allow
-  - action: shell
-    resource: "*agent-gh run list*"
+    resource: "{{gh}} run list *"
     effect: allow
 harness:
   opencode:

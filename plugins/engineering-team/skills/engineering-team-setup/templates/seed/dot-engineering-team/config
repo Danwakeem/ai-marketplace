@@ -8,6 +8,11 @@ remote=@@REMOTE@@
 main_branch=@@MAIN_BRANCH@@
 # Commands agents use for commit/push/fetch and for every GitHub call. With the
 # github-agent-identity skill these become scripts/agent-git and scripts/agent-gh.
+# Each is 'git'/'gh' or the path of one wrapper script. When one names a wrapper, the
+# agents may use its allowed commands only through it, and raw gh, git commit, push and
+# the like are denied, because they would act as the owner. The Claude Code guard reads
+# this file on every call; agents installed at project scope for OpenCode and Codex are
+# built from it, so after a change run: install-agents.ts update --scope project
 git_cmd=git
 gh_cmd=gh
 

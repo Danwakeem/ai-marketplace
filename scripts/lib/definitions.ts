@@ -267,6 +267,9 @@ export interface TeamConfig {
   plugin: string; // plugin name: Claude Code namespace, guard directory, installer manifest directory
   title: string; // human title used in generated reports
   codex_prefix: string; // Codex agent and profile names are '<codex_prefix><id>'
+  // The project file naming gh_cmd and git_cmd, relative to the project root, for a team whose
+  // shell rules use {{gh}} and {{git}}; null for a team without a GitHub identity.
+  identity_config: string | null;
 }
 
 export interface Team {
@@ -276,7 +279,7 @@ export interface Team {
   license: string; // the plugin's own LICENSE, which must travel with its agents; '' without one
 }
 
-export const DEFAULT_TEAM_CONFIG: TeamConfig = { plugin: 'engineering-team', title: 'Engineering team', codex_prefix: 'team-' };
+export const DEFAULT_TEAM_CONFIG: TeamConfig = { plugin: 'engineering-team', title: 'Engineering team', codex_prefix: 'team-', identity_config: '.engineering-team/config' };
 
 export function loadTeamConfig(pluginDir: string): TeamConfig {
   const file = join(pluginDir, 'definitions', 'team.yaml');
@@ -284,7 +287,7 @@ export function loadTeamConfig(pluginDir: string): TeamConfig {
   if (!existsSync(file)) {
     return fallbackName === DEFAULT_TEAM_CONFIG.plugin
       ? { ...DEFAULT_TEAM_CONFIG }
-      : { plugin: fallbackName, title: fallbackName, codex_prefix: DEFAULT_TEAM_CONFIG.codex_prefix };
+      : { plugin: fallbackName, title: fallbackName, codex_prefix: DEFAULT_TEAM_CONFIG.codex_prefix, identity_config: null };
   }
   let raw: Yaml;
   try {
@@ -301,7 +304,7 @@ export function loadTeamConfig(pluginDir: string): TeamConfig {
   const codex_prefix = c.str(raw, 'codex_prefix', 'team');
   if (codex_prefix && !/^[a-z0-9]+(-[a-z0-9]+)*-$/.test(codex_prefix)) c.err(`codex_prefix '${codex_prefix}' must be kebab-case ending in '-'`);
   if (c.errors.length) throw new DefinitionError(c.errors.join('\n'));
-  return { plugin, title, codex_prefix };
+  return { plugin, title, codex_prefix, identity_config: null };
 }
 
 // harnessName: an agent's local name in a harness. Codex defaults to '<codex_prefix><id>'
@@ -325,6 +328,14 @@ export function validateTeam(team: Team, skillIds: string[]): string[] {
       if (d === a.id) errors.push(`${a.file}: an agent cannot delegate to itself`);
     }
     for (const s of a.skills) if (!skillIds.includes(s)) errors.push(`${a.file}: skill '${s}' does not exist in this plugin`);
+    for (const r of a.permissions) {
+      if (!r.resource.includes('{{')) continue;
+      if (r.action !== 'shell' || !/^\{\{(gh|git)\}\}( |$)/.test(r.resource) || r.resource.indexOf('{{', 2) >= 0) {
+        errors.push(`${a.file}: '${r.resource}': {{gh}} and {{git}} may only start a shell rule`);
+      } else if (!team.config?.identity_config) {
+        errors.push(`${a.file}: '${r.resource}': {{gh}} and {{git}} need a team with a GitHub identity (identity_config)`);
+      }
+    }
     for (const m of a.body.matchAll(/\{\{([^}]*)\}\}/g)) {
       const [kind, arg] = m[1].split(':');
       if (kind !== 'agent' || !(ids.has(arg) || (BUILTIN_AGENTS as readonly string[]).includes(arg))) {

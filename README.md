@@ -197,6 +197,12 @@ The installer warns when the reviewer shares a model family with an author. The 
 - **Claude Code** has no per-subagent path or command rules, so the plugin ships a `PreToolUse` guard hook. The guard identifies the agent by `agent_type`, applies the same rules with the same semantics, and is registered with `onFailure: "block"`. If the guard fails, or Node is missing, the call is blocked; other agents and your main session are unaffected.
 - **Codex** custom agents inherit the parent session's sandbox and cannot be restricted individually. The rules become instructions, which each definition explicitly accepts (`accept_prompt_only`).
 
+**GitHub identity.** Shell rules that start with `{{gh}}` or `{{git}}` follow `gh_cmd` and `git_cmd` in the project's `.engineering-team/config`. An allow covers only the configured command, and a deny covers the raw command and every wrapper. When either names a wrapper (`scripts/agent-gh`, `scripts/agent-git` from `github-agent-identity`), every agent is also denied the raw commands that would act as you: `gh`, and `git commit`, `push`, `pull`, `merge`, `rebase`, `cherry-pick`, `revert` and `tag`. These denies come last, so no allow can reopen them, and allows are anchored at the start of a command, so mentioning an allowed command inside another one doesn't unlock it.
+
+- **Claude Code:** the guard reads the config on every call, for the plugin and for installed agents.
+- **OpenCode:** a project-scope install builds the agents from the config. Run `update --scope project` after changing it. A global install can't read a project's config, so its reviewer may still run raw `gh` as you; the installer warns about this. In a project with wrappers, install the team at project scope: its agent files load after the global ones, so their denies win.
+- **Codex:** the rules are instructions, built from the config at project scope.
+
 Rules marked `level: required` can never become instructions only: generation and installation stop for a harness that cannot enforce them. Shell rules match command text, so they are guardrails against mistakes, not a sandbox. The security boundary is the repository:
 
 - branch protection;
