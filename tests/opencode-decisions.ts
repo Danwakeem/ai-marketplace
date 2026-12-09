@@ -8,13 +8,14 @@
 // real configuration, sign-in or session is read or changed), and asks its permission API for a
 // decision on every case. No model is called and no command is run. Then checks project layers
 // (.engineering-team/agents/<agent>.md): their rules come last and win, and their model applies.
-// Then checks what the setup skill says about OpenCode policies, after they have loaded.
+// Then checks what the setup skill says about OpenCode policies, after they have loaded, and the
+// project-wide rules that skill github-agent-identity tells a project to add.
 // Then shows that a global
 // install cannot follow a project's config, and that a project install on top of it does.
 // Needs `opencode` on PATH. Not part of scripts/check, because CI has no OpenCode.
 
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -201,6 +202,38 @@ async function main() {
         ['{env:HOME} is', 'reviewer', 'read', join(home, 'home', 'key'), 'deny'],
         ['a wildcard-first shell policy blocks a comment body', 'reviewer', 'shell', 'scripts/agent-gh pr comment 1 --body "never use --admin"', 'deny'],
       ]) check(`${agent.padEnd(9)} ${resource}  (${label})`, await server.decide(agent, resource, action), want);
+    } finally {
+      await server.stop();
+    }
+  }
+
+  // github-agent-identity's example rules, as a project's opencode.jsonc permissions.
+  {
+    const dir = mkdtempSync(join(scratch, 'identity-example-'));
+    const home = join(dir, 'home');
+    mkdirSync(home);
+    const p = project(dir, CONFIG.wrappers);
+    const example = readFileSync(new URL('../plugins/github-agent-identity/skills/github-agent-identity/references/opencode-permissions.jsonc', import.meta.url), 'utf8');
+    const permissions = JSON.parse(example.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n').replaceAll('CONFIG_NAME', 'example-app'));
+    writeFileSync(join(p, 'opencode.jsonc'), JSON.stringify({ permissions }));
+    install(home, ['--scope', 'project'], p);
+    console.log("\n== github-agent-identity's example rules in opencode.jsonc ==");
+    const server = new Server(home, p, await freePort());
+    try {
+      await server.ready('reviewer');
+      for (const [agent, command, want] of [
+        ['build', 'git merge-base --is-ancestor a b', 'allow'],
+        ['build', 'git merge origin/main', 'deny'],
+        ['build', 'cat ~/.config/example-app/github-app.pem', 'deny'],
+        ['build', 'openssl rsa -in /elsewhere/github-app.pem', 'deny'],
+        ['build', 'scripts/agent-gh pr view 1', 'allow'],
+        ['build', './scripts/agent-git push -u origin t-0001-x', 'allow'],
+        ['build', 'gh pr merge 1 --body "use scripts/agent-gh pr view"', 'deny'],
+        ['build', 'git commit -m "scripts/agent-git commit"', 'deny'],
+        ['build', 'scripts/agent-gh pr merge 1 --admin', 'deny'],
+        ['worker', 'git merge-base HEAD origin/main', 'allow'],
+        ['worker', 'scripts/agent-git commit -m x', 'allow'],
+      ]) check(`${agent.padEnd(9)} ${command}`, await server.decide(agent, command), want);
     } finally {
       await server.stop();
     }

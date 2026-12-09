@@ -13,7 +13,7 @@
       "name": "github-agent-identity",
       "source": "./plugins/github-agent-identity",
       "description": "Give a repo's AI agents their own GitHub App bot identity: short-lived, repo-scoped tokens, bot-attributed commits and PRs, no branch-protection bypass.",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "name": "Danwakeem",
         "url": "https://github.com/Danwakeem"
@@ -27,7 +27,7 @@
       "name": "engineering-team",
       "source": "./plugins/engineering-team",
       "description": "A portable AI engineering team (executive, architect, worker, reviewer) with task contracts, independent verification, PR-based delivery and repository-based handoff.",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "author": {
         "name": "Danwakeem",
         "url": "https://github.com/Danwakeem"
