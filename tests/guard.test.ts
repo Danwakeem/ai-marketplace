@@ -94,6 +94,16 @@ test('worker: governance files are off limits; product code is not', () => {
   assert.equal(call('worker', 'Read', { file_path: '/Users/someone/.ssh/id_rsa' }).effect, 'deny', 'reads outside the project');
 });
 
+test('architect: writes research, experiments and its own records; never the tooling that checks the work', () => {
+  for (const p of ['/repo/scripts/work-check', '/repo/scripts/agent-gh', '/repo/.worktrees/T-0003/scripts/ci-local', '/repo/tools/scripts/x.sh', '/repo/src/app.ts', '/repo/work/tasks/T-0003-x/verification.md', '/repo/.engineering-team/config']) {
+    assert.equal(call('architect', 'Edit', { file_path: p }).effect, 'deny', p);
+  }
+  for (const p of ['/repo/experiments/T-0003/run.sh', '/repo/.worktrees/T-0003/experiments/T-0003/scripts/bench.sh', '/repo/docs/research/R-0001.md', '/repo/.scratch/T-0003/x', '/repo/work/tasks/T-0003-x/result.md']) {
+    assert.equal(call('architect', 'Write', { file_path: p }).effect, 'allow', p);
+  }
+  assert.equal(call('architect', 'Bash', { command: 'scripts/work-check lint' }).effect, 'allow', 'it may still run the scripts');
+});
+
 test('no agent that pushes can force-push or bypass branch protection, however it is written', () => {
   for (const agent of ['executive', 'architect', 'worker']) {
     for (const c of ['git push -f', 'git push origin x -f', 'git push --force', 'git push origin x --force-with-lease', 'git push origin +x', 'gh pr merge 4 --admin', 'gh pr merge --admin 4', 'scripts/agent-gh pr merge --admin 4']) {

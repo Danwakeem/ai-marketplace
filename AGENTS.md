@@ -42,7 +42,7 @@ Edit `plugins/<team>/definitions/` (format: `plugins/engineering-team/definition
 
 The animation studio's project tooling (`plugins/animation-studio/skills/animation-studio-setup/templates/managed/`) is plain ESM JavaScript on Node built-ins; its tests are `tests/studio-*.test.ts`. `tests/studio-live-smoke.ts` (a paid provider) and `tests/studio-live-upload.ts` (fal storage) contact live services and are opt-in only.
 
-`tests/opencode-decisions.ts` (opt-in; needs `opencode`) installs the engineering team into scratch projects with a throwaway HOME and asks a real OpenCode server for its permission decisions on the cases in `tests/identity-cases.ts` and on project layers. Run it after changing rules, the generator or the installer.
+`tests/opencode-decisions.ts` (opt-in; needs `opencode`) installs the engineering team into scratch projects with a throwaway HOME and asks a real OpenCode server for its permission decisions on the cases in `tests/identity-cases.ts`, on project layers, and on the OpenCode policies the setup skill recommends. Run it after changing rules, the generator or the installer.
 
 ## Conventions
 
