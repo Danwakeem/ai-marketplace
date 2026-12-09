@@ -64,7 +64,9 @@ function callForms(tool, cmd) {
 
 // expandRules: rules with {{gh}} and {{git}} resolved for an identity ({gh, git}: the configured
 // command, or null when unknown). Rules without placeholders are returned unchanged.
-export function expandRules(rules, identity = UNKNOWN_IDENTITY) {
+// ownerDenies: append the denies for raw owner commands (false for a project's own rules,
+// which come after them).
+export function expandRules(rules, identity = UNKNOWN_IDENTITY, ownerDenies = true) {
   const out = [];
   for (const r of rules) {
     const m = r.action === 'shell' ? PLACEHOLDER.exec(r.resource) : null;
@@ -85,7 +87,7 @@ export function expandRules(rules, identity = UNKNOWN_IDENTITY) {
     for (const c of commands) out.push({ ...r, resource: `${c}${rest}` });
   }
   for (const tool of IDENTITY_TOOLS) {
-    if (!isWrapper(tool, identity[tool])) continue;
+    if (!ownerDenies || !isWrapper(tool, identity[tool])) continue;
     for (const resource of OWNER_COMMANDS[tool]) out.push({ action: 'shell', resource, effect: 'deny', identity: true });
   }
   return out;
@@ -259,7 +261,8 @@ export function evaluate(policy, input, env, prefix, identityConfig = null) {
     if (read.error && tool === 'Bash') return { effect: 'deny', reason: `${read.error}; shell commands are blocked until it is fixed` };
     identity = read.identity;
   }
-  const rules = expandRules(policy.rules || [], identity);
+  // The project's own rules (a project-scope install's layer) come last, so they win.
+  const rules = [...expandRules(policy.rules || [], identity), ...expandRules(policy.project_rules || [], identity, false)];
   const verdicts = [];
   const check = (action, resources, what) => {
     for (const r of resources) verdicts.push({ effect: decide(rules, action, r), why: `${action} ${what}` });

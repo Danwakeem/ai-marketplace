@@ -87,7 +87,8 @@ It records the tooling it manages in `.engineering-team/managed.lock`. It prints
   - set `git_cmd` and `gh_cmd` (`scripts/agent-git` and `scripts/agent-gh` with the GitHub identity). With wrappers, recommend that the owner installs the agents at project scope for OpenCode (`install-agents.ts install --scope project`), and runs `update --scope project` after any change to these two lines. A global OpenCode install cannot read this file, so its reviewer keeps raw `gh`, which acts as the owner;
   - set `review_command` for cross-family review, for example `codex exec --profile team-reviewer` when the authors run in Claude Code;
   - set `merge_policy` only as the owner decided.
-- **Models:** for OpenCode, the owner may pin models per project in `opencode.jsonc` (`"agents": {"reviewer": {"model": "provider/model"}}`), or per installation with `install-agents.ts --config`. Never commit credentials or API keys.
+- **Models:** per project in each agent's layer (below), or per installation with `install-agents.ts --config`. Never commit credentials or API keys.
+- **Per-agent project rules and instructions:** propose a layer file per agent, `.engineering-team/agents/<agent>.md`, with extra `permissions`, `model`, `opencode_permissions` and a "This project" text (format in the marketplace README, "A project's own layer"). Install the agents at project scope to combine it in; the project's rules come last and win. Don't put per-agent rules for these agents in `opencode.jsonc`'s `agents` section: an agent file's own rules load after it, so they would lose. Show the owner every rule that loosens a shared one.
 - **Project-wide safety rules** the owner wants enforced for every agent go in the harness's own project configuration:
   - OpenCode: `permissions` in `opencode.jsonc`;
   - Claude Code: `permissions.deny` in `.claude/settings.json`;
