@@ -58,14 +58,15 @@ decisions: [none]        # decision IDs this task depends on, e.g. [D-NNNN, D-NN
 ## Owner actions (optional)
 <decisions or approvals the task needs from the owner, and any estimated spend>
 
-## Threat model (optional; required for security-sensitive work)
-<failure modes in scope, such as secret leaks, unsafe defaults, data loss or untrusted input; and what is out of scope>
+## Threat model (required for security-sensitive work and for anything that checks something else)
+<the failures this work must prevent or catch, each specific enough for the reviewer to try to get one past it; and what is out of scope>
 
 ## Reviewer definition of done (optional)
 <what the reviewer must establish to pass; which findings block and which are suggestions>
 
 ## Budget / stopping condition
 <step budget, time box, or the point at which to stop and report>
+Review rounds: 3
 
 ## Changes
 none
@@ -158,5 +159,8 @@ A decision changes only through a new decision. Write a new record that names th
 
 - A task may move to `done` only when `verification.md` has `verdict: pass` or `pass-with-notes`, or when the contract says `reviewer: none`.
 - The reviewer reviews committed, pushed work only and records `reviewed_head`. Any later change other than committing `verification.md` and changing `status:` needs a new review.
-- Review rounds: from round 3, the executive narrows the review to open findings. A second instance of the same defect class gets a class-level fix with generated tests.
+- **Threat model first, for anything that checks something else:** a test suite, a lint or CI step, a guard or hook, a permission rule, a policy, a scanner, a review gate. Its contract states, before it is `in-progress`, which failures it has to catch and which are out of scope. Without that, a passing check proves nothing, and each review round finds a new way past it. The assignee stops and asks the executive for one if it is missing; the contract is not rewritten after work starts.
+- **A safety test that gives different answers between runs is a finding until it is explained**, not a side note or a flake to retry. Record the runs and their answers, and find out why. A check that passes only sometimes doesn't establish that the protected thing is safe.
+- **Review rounds:** the contract's `Review rounds:` line plans how many (default 3). In the last planned round, the review narrows to open findings. A second instance of the same defect class gets a class-level fix with generated tests.
+- **After the last planned round without a pass, stop.** No further round starts on its own. The executive sets the task to `escalated` and brings the owner the options, each with its cost, and a recommendation: for example accept it with the open findings as known limitations, narrow the scope, a new task with a sharper threat model, a stated number of further rounds, or drop it.
 - These records are durable state that any harness or person can resume from. Never write secrets, credentials, personal data or anything `AGENTS.md` marks as private into them.

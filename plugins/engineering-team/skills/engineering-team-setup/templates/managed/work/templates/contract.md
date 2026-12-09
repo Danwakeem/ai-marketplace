@@ -32,14 +32,15 @@ decisions: [none]        # decision IDs this task depends on, e.g. [D-NNNN, D-NN
 ## Owner actions (optional)
 <decisions or approvals the task needs from the owner, and any estimated spend>
 
-## Threat model (optional; required for security-sensitive work)
-<failure modes in scope, such as secret leaks, unsafe defaults, data loss or untrusted input; and what is out of scope>
+## Threat model (required for security-sensitive work and for anything that checks something else)
+<the failures this work must prevent or catch, each specific enough for the reviewer to try to get one past it; and what is out of scope>
 
 ## Reviewer definition of done (optional)
 <what the reviewer must establish to pass; which findings block and which are suggestions>
 
 ## Budget / stopping condition
 <step budget, time box, or the point at which to stop and report>
+Review rounds: 3
 
 ## Changes
 none
