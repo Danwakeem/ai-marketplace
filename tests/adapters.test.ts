@@ -2,7 +2,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { loadTeam } from '../scripts/lib/definitions.ts';
-import { render, capabilities, EnforcementError, agentName } from '../scripts/lib/adapters.ts';
+import { render, capabilities, EnforcementError, agentName, rulesFor } from '../scripts/lib/adapters.ts';
 import { parseYaml, splitFrontmatter } from '../scripts/lib/yaml.ts';
 import { PLUGIN, copyPlugin, edit, cleanup } from './helpers.ts';
 
@@ -104,9 +104,9 @@ test('fail closed: a guardrail a harness cannot enforce needs explicit acceptanc
 
 test('fail closed: a required rule is never downgraded, even with acceptance', () => {
   const dir = copyPlugin();
-  edit(join(dir, 'definitions', 'reviewer.md'), (s) => s.replace('    resource: "git push *"\n    effect: deny', '    resource: "git push *"\n    effect: deny\n    level: required'));
+  edit(join(dir, 'definitions', 'reviewer.md'), (s) => s.replace('    resource: "{{git}} push *"\n    effect: deny', '    resource: "{{git}} push *"\n    effect: deny\n    level: required'));
   const t = loadTeam(dir);
-  assert.throws(() => render(t, { harness: 'codex', variant: 'standalone', models: {} }), /required rule "shell `git push \*` → deny" cannot be enforced by Codex/);
+  assert.throws(() => render(t, { harness: 'codex', variant: 'standalone', models: {} }), /required rule "shell `\{\{git\}\} push \*` → deny" cannot be enforced by Codex/);
   assert.doesNotThrow(() => render(t, { harness: 'claude', variant: 'plugin', models: {} }), 'Claude enforces it through the guard');
   assert.doesNotThrow(() => render(t, { harness: 'opencode', variant: 'standalone', models: {} }));
 });
@@ -123,7 +123,7 @@ test('every rule is stated in the instructions, whatever the harness enforces', 
   for (const harness of ['opencode', 'claude', 'codex'] as const) {
     const { files } = render(team, { harness, variant: 'plugin', models: {} });
     const reviewer = files.find((f) => f.component === 'agent' && f.id === 'reviewer') ?? files.find((f) => f.component === 'profile' && f.id === 'reviewer')!;
-    for (const r of team.agents.find((a) => a.id === 'reviewer')!.permissions) {
+    for (const r of rulesFor(team, team.agents.find((a) => a.id === 'reviewer')!, harness)) {
       assert.ok(reviewer.content.includes(`${r.action} \`${r.resource}\`: ${r.effect}`), `${harness}: ${r.resource}`);
     }
   }

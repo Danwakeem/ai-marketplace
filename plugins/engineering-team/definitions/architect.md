@@ -38,22 +38,19 @@ permissions:
     resource: "*"
     effect: deny
   - action: shell
-    resource: "gh pr merge *--admin*"
+    resource: "{{gh}} pr merge *--admin*"
     effect: deny
   - action: shell
-    resource: "*agent-gh pr merge *--admin*"
+    resource: "{{git}} push *--force*"
     effect: deny
   - action: shell
-    resource: "git push *--force*"
+    resource: "{{git}} push -f*"
     effect: deny
   - action: shell
-    resource: "git push -f*"
+    resource: "{{git}} push * -f*"
     effect: deny
   - action: shell
-    resource: "git push * -f*"
-    effect: deny
-  - action: shell
-    resource: "git push * +*"
+    resource: "{{git}} push * +*"
     effect: deny
 harness:
   opencode:

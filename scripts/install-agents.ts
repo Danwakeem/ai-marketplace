@@ -19,7 +19,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { HARNESSES, loadTeam, loadTeamConfig, type Harness, type Team } from './lib/definitions.ts';
-import { EnforcementError, render } from './lib/adapters.ts';
+import { EnforcementError, render, type Identity } from './lib/adapters.ts';
+import { readIdentity } from '../plugins/engineering-team/hooks/guard.mjs';
 import { isMain } from './lib/cli.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -222,13 +223,20 @@ export function desired(team: Team, opts: Options, selections: Selection[], env:
   const files: Desired[] = [];
   const notes: string[] = [];
   const errors: string[] = [];
+  const identity = projectIdentity(team, opts);
+  if (identity && selections.some((s) => s.harness !== 'claude' && s.wants('agents'))) {
+    notes.push(`${team.config.identity_config}: gh_cmd=${identity.gh}, git_cmd=${identity.git}; the OpenCode and Codex agents are built for these. After changing them, run: install-agents.ts update --scope project`);
+  }
+  if (opts.scope === 'global' && team.config.identity_config && selections.some((s) => s.harness === 'opencode' && s.wants('agents'))) {
+    notes.push(`warning: opencode: a global install cannot read a project's ${team.config.identity_config}, so its agents allow gh both raw (acting as you) and through scripts/agent-gh, in every project. In a project whose gh_cmd or git_cmd names a wrapper, install the team at project scope (--scope project): its rules come last and deny raw gh and git commit, push and the like.`);
+  }
   for (const { harness: h, agents, wants, models } of selections) {
     const root = harnessRoot(h, opts.scope, opts.project, env);
     const plugin = team.config.plugin;
     const guardDir = opts.scope === 'project' ? `\${CLAUDE_PROJECT_DIR}/.claude/${plugin}` : join(root, plugin);
     let rendered;
     try {
-      rendered = render(team, { harness: h, variant: 'standalone', models, guardDir, only: agents ?? undefined });
+      rendered = render(team, { harness: h, variant: 'standalone', models, guardDir, only: agents ?? undefined, identity: identity ?? undefined });
     } catch (e) {
       if (e instanceof EnforcementError) {
         errors.push(e.message);
@@ -278,6 +286,15 @@ export function desired(team: Team, opts: Options, selections: Selection[], env:
     byFile.set(withRealParent(f.abs), f);
   }
   return { files: [...seen.values()], notes };
+}
+
+// projectIdentity: gh_cmd and git_cmd from the project's config, for a project-scope install of a
+// team with a GitHub identity. null: unknown (global scope, or no config file).
+function projectIdentity(team: Team, opts: Options): Identity | null {
+  if (opts.scope !== 'project' || !team.config.identity_config) return null;
+  const { identity, error } = readIdentity(opts.project, team.config.identity_config);
+  if (error) throw new UsageError(error);
+  return identity.gh === null ? null : identity;
 }
 
 // A project's manifest arrives through git, so it is checked like any other input: its paths
@@ -694,6 +711,7 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
       d = desired(team, o, selections, env, pluginDir);
     } catch (e) {
       if (e instanceof EnforcementError) return { code: 1, out: ['refusing to install: required restrictions cannot be enforced', e.message] };
+      if (e instanceof UsageError) return { code: 1, out: [`refusing to install: ${e.message}`] };
       throw e;
     }
     notes.push(...d.notes);

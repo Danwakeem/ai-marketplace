@@ -42,32 +42,24 @@ Do not fix problems yourself. If intent is ambiguous, say what the ambiguity is 
   - edit `*work/tasks/*/verification.md`: allow
   - edit `*.scratch/*`: allow
   - outside_project `*`: deny
-  - shell `git commit *`: deny
-  - shell `git push *`: deny
-  - shell `git merge *`: deny
-  - shell `git rebase *`: deny
-  - shell `git reset *`: deny
-  - shell `git checkout *`: deny
-  - shell `git switch *`: deny
-  - shell `git stash *`: deny
-  - shell `git restore *`: deny
-  - shell `git clean *`: deny
-  - shell `gh *`: deny
-  - shell `gh pr view *`: allow
-  - shell `gh pr diff *`: allow
-  - shell `gh pr checks *`: allow
-  - shell `gh pr comment *`: allow
-  - shell `gh run view *`: allow
-  - shell `gh run list *`: allow
-  - shell `*agent-git commit*`: deny
-  - shell `*agent-git push*`: deny
-  - shell `*agent-gh *`: deny
-  - shell `*agent-gh pr view*`: allow
-  - shell `*agent-gh pr diff*`: allow
-  - shell `*agent-gh pr checks*`: allow
-  - shell `*agent-gh pr comment*`: allow
-  - shell `*agent-gh run view*`: allow
-  - shell `*agent-gh run list*`: allow
+  - shell `<git_cmd> commit *`: deny
+  - shell `<git_cmd> push *`: deny
+  - shell `<git_cmd> merge *`: deny
+  - shell `<git_cmd> rebase *`: deny
+  - shell `<git_cmd> reset *`: deny
+  - shell `<git_cmd> checkout *`: deny
+  - shell `<git_cmd> switch *`: deny
+  - shell `<git_cmd> stash *`: deny
+  - shell `<git_cmd> restore *`: deny
+  - shell `<git_cmd> clean *`: deny
+  - shell `<gh_cmd> *`: deny
+  - shell `<gh_cmd> pr view *`: allow
+  - shell `<gh_cmd> pr diff *`: allow
+  - shell `<gh_cmd> pr checks *`: allow
+  - shell `<gh_cmd> pr comment *`: allow
+  - shell `<gh_cmd> run view *`: allow
+  - shell `<gh_cmd> run list *`: allow
+- `<gh_cmd>` and `<git_cmd>` are `gh_cmd` and `git_cmd` in `.engineering-team/config` (`gh` and `git` when unset). The guard reads them on every call: a deny covers the raw command and every wrapper, an allow only the configured command. When one names a wrapper, these raw commands act as the owner and are denied as well: `gh`, `git commit`, `git push`, `git pull`, `git merge`, `git rebase`, `git cherry-pick`, `git revert` and `git tag`.
 - Shell rules match command text. They are guardrails against mistakes, not a sandbox: never work around them.
 - Budget: at most 60 steps. When the budget is reached, write verification.md with the criteria you could check, mark the rest unverified, and give verdict fail if any criterion is unverified.
 

@@ -5,7 +5,8 @@
 // Claude Code has no per-subagent path or command rules, so this hook enforces the
 // rules from the canonical agent definitions (compiled into policies.json):
 //   delegation allowlist (Agent/Task), no direct questions (AskUserQuestion),
-//   ordered edit/shell/read/outside_project rules where the last match wins.
+//   ordered edit/shell/read/outside_project rules where the last match wins,
+//   with {{gh}} and {{git}} resolved from the project's config on every call.
 // Semantics follow OpenCode's permission rules so every harness reads a rule the same way.
 // It never grants anything: "allow" means "no objection", and Claude Code's own
 // permission flow still applies. Plain JavaScript, Node 18+, no dependencies.
@@ -25,6 +26,111 @@ export function wildcard(pattern, value) {
   if (new RegExp(re + '$').test(value)) return true;
   // A shell pattern ending in ' *' also matches the command without arguments.
   return pattern.endsWith(' *') && wildcard(pattern.slice(0, -2), value);
+}
+
+// --- GitHub identity ---------------------------------------------------------
+// A shell rule may start with {{gh}} or {{git}}: the GitHub CLI or git, however this project
+// runs them. A project names identity wrappers in its config file (gh_cmd, git_cmd), so that
+// agents act as a bot instead of the owner. Expanding a rule:
+//   - an allow covers only the command the project configured. With no config, it covers the
+//     raw command and the conventional wrapper (scripts/agent-gh, scripts/agent-git);
+//   - a deny or ask covers the raw command and every wrapper, called in any way;
+//   - when a wrapper is configured, raw commands that act as the owner are denied last, so no
+//     allow earlier in the list can reopen them.
+// Allows are anchored at the start of the command: a mention of an allowed command inside
+// another one (gh pr merge --body "scripts/agent-gh pr view") never matches them.
+export const IDENTITY_TOOLS = ['gh', 'git'];
+export const UNKNOWN_IDENTITY = Object.freeze({ gh: null, git: null });
+const CONVENTIONAL_WRAPPER = { gh: 'scripts/agent-gh', git: 'scripts/agent-git' };
+// Raw commands that act as the owner: every gh call, and git commands that create commits or
+// reach the remote with the owner's credentials.
+export const OWNER_COMMANDS = {
+  gh: ['gh *'],
+  git: ['git commit *', 'git push *', 'git pull *', 'git merge *', 'git rebase *', 'git cherry-pick *', 'git revert *', 'git tag *'],
+};
+const PLACEHOLDER = /^\{\{(gh|git)\}\}(?= |$)/;
+const WRAPPER_PATH = /^[A-Za-z0-9_.@+-]+(?:\/[A-Za-z0-9_.@+-]+)*$|^\/[A-Za-z0-9_.@+-]+(?:\/[A-Za-z0-9_.@+-]+)*$/;
+
+const baseName = (cmd) => cmd.slice(cmd.lastIndexOf('/') + 1);
+const isWrapper = (tool, cmd) => typeof cmd === 'string' && cmd !== tool;
+
+// The ways an agent may call a configured command: as written, with ./ when it is relative,
+// and by its bare name (how the guard also reads a command called through any path).
+function callForms(tool, cmd) {
+  if (!isWrapper(tool, cmd)) return [tool];
+  const relative = cmd.startsWith('./') ? cmd.slice(2) : cmd;
+  return [...new Set([relative, ...(relative.startsWith('/') ? [] : [`./${relative}`]), baseName(cmd)])];
+}
+
+// expandRules: rules with {{gh}} and {{git}} resolved for an identity ({gh, git}: the configured
+// command, or null when unknown). Rules without placeholders are returned unchanged.
+export function expandRules(rules, identity = UNKNOWN_IDENTITY) {
+  const out = [];
+  for (const r of rules) {
+    const m = r.action === 'shell' ? PLACEHOLDER.exec(r.resource) : null;
+    if (!m) {
+      out.push(r);
+      continue;
+    }
+    const tool = m[1];
+    const rest = r.resource.slice(m[0].length);
+    const configured = identity[tool];
+    let commands;
+    if (r.effect === 'allow') {
+      commands = configured == null ? [tool, ...callForms(tool, CONVENTIONAL_WRAPPER[tool])] : callForms(tool, configured);
+    } else {
+      const wrappers = [CONVENTIONAL_WRAPPER[tool], ...(isWrapper(tool, configured) ? [configured] : [])];
+      commands = [tool, ...new Set(wrappers.map((w) => `*${baseName(w)}`))];
+    }
+    for (const c of commands) out.push({ ...r, resource: `${c}${rest}` });
+  }
+  for (const tool of IDENTITY_TOOLS) {
+    if (!isWrapper(tool, identity[tool])) continue;
+    for (const resource of OWNER_COMMANDS[tool]) out.push({ action: 'shell', resource, effect: 'deny', identity: true });
+  }
+  return out;
+}
+
+// parseConfig: key=value lines ('#' comments), first occurrence wins, never executed.
+// The same reading as scripts/team-status.
+export function parseConfig(text) {
+  const values = {};
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\r$/, '');
+    if (/^[ \t]*(#|$)/.test(line)) continue;
+    const i = line.indexOf('=');
+    if (i < 0) continue;
+    const key = line.slice(0, i).trim();
+    if (!(key in values)) values[key] = line.slice(i + 1).trim();
+  }
+  return values;
+}
+
+// identityFromConfig: the identity a project's config text declares. A missing file is
+// UNKNOWN_IDENTITY; a missing key is the raw command (scripts default to it). An unusable
+// value is an error, never a guess.
+export function identityFromConfig(text, where = 'config') {
+  if (text === null) return { identity: UNKNOWN_IDENTITY, error: '' };
+  const values = parseConfig(text);
+  const identity = {};
+  for (const tool of IDENTITY_TOOLS) {
+    const v = values[`${tool}_cmd`] || tool;
+    if (v !== tool && !WRAPPER_PATH.test(v)) {
+      return { identity: UNKNOWN_IDENTITY, error: `${where}: ${tool}_cmd must be '${tool}' or the path of one wrapper script, not '${v}'` };
+    }
+    identity[tool] = v;
+  }
+  return { identity, error: '' };
+}
+
+export function readIdentity(root, configPath) {
+  let text = null;
+  try {
+    text = readFileSync(resolve(root, configPath), 'utf8');
+  } catch (e) {
+    if (e.code !== 'ENOENT') return { identity: UNKNOWN_IDENTITY, error: `cannot read ${configPath}: ${e.message}` };
+  }
+  return identityFromConfig(text, configPath);
 }
 
 // decide: last matching rule for this action wins; no match means no objection.
@@ -140,12 +246,20 @@ const STRENGTH = { allow: 0, ask: 1, deny: 2 };
 
 // evaluate: the decision for one hook input under one agent's policy.
 // prefix: the plugin's agent namespace ('engineering-team:'), from policies.json.
-export function evaluate(policy, input, env, prefix) {
+// identityConfig: the project file that names gh_cmd and git_cmd (relative to the project
+// root), read on every call so the rules follow the project's current setting.
+export function evaluate(policy, input, env, prefix, identityConfig = null) {
   const tool = input.tool_name;
   const ti = input.tool_input || {};
   const root = resolve(env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
   const cwd = resolve(input.cwd || root);
-  const rules = policy.rules || [];
+  let identity = UNKNOWN_IDENTITY;
+  if (identityConfig) {
+    const read = readIdentity(root, identityConfig);
+    if (read.error && tool === 'Bash') return { effect: 'deny', reason: `${read.error}; shell commands are blocked until it is fixed` };
+    identity = read.identity;
+  }
+  const rules = expandRules(policy.rules || [], identity);
   const verdicts = [];
   const check = (action, resources, what) => {
     for (const r of resources) verdicts.push({ effect: decide(rules, action, r), why: `${action} ${what}` });
@@ -243,7 +357,7 @@ function main(argv) {
   if (explicit && !policies.agents[explicit]) fail(`no policy for agent '${explicit}' in ${policyPath}`);
   const agent = agentFor(policies, input, explicit);
   if (!agent) process.exit(0);
-  const { effect, reason } = evaluate(policies.agents[agent], input, process.env, policies.plugin_prefix);
+  const { effect, reason } = evaluate(policies.agents[agent], input, process.env, policies.plugin_prefix, policies.identity_config || null);
   if (effect === 'allow') process.exit(0);
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {

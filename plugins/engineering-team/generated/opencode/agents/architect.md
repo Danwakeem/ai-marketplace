@@ -45,13 +45,25 @@ permissions:
     resource: "git push *--force*"
     effect: deny
   - action: shell
+    resource: "*agent-git push *--force*"
+    effect: deny
+  - action: shell
     resource: "git push -f*"
+    effect: deny
+  - action: shell
+    resource: "*agent-git push -f*"
     effect: deny
   - action: shell
     resource: "git push * -f*"
     effect: deny
   - action: shell
+    resource: "*agent-git push * -f*"
+    effect: deny
+  - action: shell
     resource: "git push * +*"
+    effect: deny
+  - action: shell
+    resource: "*agent-git push * +*"
     effect: deny
 ---
 
@@ -98,9 +110,14 @@ These come from the optional `engineering-principles` plugin. Load a skill when 
   - shell `gh pr merge *--admin*`: deny
   - shell `*agent-gh pr merge *--admin*`: deny
   - shell `git push *--force*`: deny
+  - shell `*agent-git push *--force*`: deny
   - shell `git push -f*`: deny
+  - shell `*agent-git push -f*`: deny
   - shell `git push * -f*`: deny
+  - shell `*agent-git push * -f*`: deny
   - shell `git push * +*`: deny
+  - shell `*agent-git push * +*`: deny
+- This copy was installed without a project's `.engineering-team/config`, and does not know whether `gh` and `git` run through wrappers: its rules cover them both raw and through `scripts/agent-gh` and `scripts/agent-git`. Where `gh_cmd` or `git_cmd` names a wrapper, use only the wrapper: raw `gh`, `git commit`, `git push`, `git pull`, `git merge`, `git rebase`, `git cherry-pick`, `git revert` and `git tag` act as the owner. Installing the team at project scope enforces this.
 - Shell rules match command text. They are guardrails against mistakes, not a sandbox: never work around them.
 - Budget: at most 120 steps. When the contract's budget or stopping condition is reached, write what you have to result.md, state what remains, and stop.
 

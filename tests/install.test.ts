@@ -188,7 +188,7 @@ test('models come from a validated config; independence is checked', () => {
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.match(readFileSync(join(h, '.config/opencode/agents/reviewer.md'), 'utf8'), /^model: "openai\/gpt-z#high"$/m, 'quoted: # would otherwise start a comment');
   assert.match(readFileSync(join(h, '.claude/agents/worker.md'), 'utf8'), /^model: sonnet$/m);
-  assert.ok(!r.out.some((l) => l.startsWith('warning: opencode')), 'cross-family reviewer: no warning');
+  assert.ok(!r.out.some((l) => l.startsWith('warning: opencode: the reviewer shares')), 'cross-family reviewer: no warning');
   assert.ok(r.out.some((l) => l.startsWith('warning: claude') && l.includes('review_command')), 'Claude Code: single family, use review_command');
   for (const bad of [
     { models: { cursor: {} } },

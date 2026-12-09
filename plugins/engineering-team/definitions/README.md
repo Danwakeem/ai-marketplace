@@ -33,6 +33,8 @@ Concrete model ids never appear here: they are chosen per installation (`install
 - `effect`: `allow`, `deny` or `ask`.
 - `level`: `guardrail` (default) or `required`.
 
+A shell `resource` may start with `{{gh}}` or `{{git}}`: the GitHub CLI or git, however the project runs them (`gh_cmd` and `git_cmd` in `.engineering-team/config`). An `allow` expands to the configured command only (with no config: the raw command and the conventional `scripts/agent-gh` or `scripts/agent-git`), anchored at the start of the command. A `deny` or `ask` expands to the raw command and to `*<wrapper name>`, which also matches a wrapper called through any path. When a wrapper is configured, the generator appends denies for the raw commands that would act as the owner (`OWNER_COMMANDS` in `../hooks/guard.mjs`). OpenCode and Codex agents are expanded at installation, and the Claude Code guard expands them on every call. The placeholders need a team with `identity_config` (this team's default), and may not appear anywhere else.
+
 Delegation (`delegates_to`) and `ask_user: false` are guardrails as well.
 
 ### Enforcement: fail closed

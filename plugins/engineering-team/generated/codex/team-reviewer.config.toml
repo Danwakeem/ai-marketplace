@@ -38,31 +38,52 @@ Do not fix problems yourself. If intent is ambiguous, say what the ambiguity is 
   - edit `*.scratch/*`: allow
   - outside_project `*`: deny
   - shell `git commit *`: deny
+  - shell `*agent-git commit *`: deny
   - shell `git push *`: deny
+  - shell `*agent-git push *`: deny
   - shell `git merge *`: deny
+  - shell `*agent-git merge *`: deny
   - shell `git rebase *`: deny
+  - shell `*agent-git rebase *`: deny
   - shell `git reset *`: deny
+  - shell `*agent-git reset *`: deny
   - shell `git checkout *`: deny
+  - shell `*agent-git checkout *`: deny
   - shell `git switch *`: deny
+  - shell `*agent-git switch *`: deny
   - shell `git stash *`: deny
+  - shell `*agent-git stash *`: deny
   - shell `git restore *`: deny
+  - shell `*agent-git restore *`: deny
   - shell `git clean *`: deny
+  - shell `*agent-git clean *`: deny
   - shell `gh *`: deny
-  - shell `gh pr view *`: allow
-  - shell `gh pr diff *`: allow
-  - shell `gh pr checks *`: allow
-  - shell `gh pr comment *`: allow
-  - shell `gh run view *`: allow
-  - shell `gh run list *`: allow
-  - shell `*agent-git commit*`: deny
-  - shell `*agent-git push*`: deny
   - shell `*agent-gh *`: deny
-  - shell `*agent-gh pr view*`: allow
-  - shell `*agent-gh pr diff*`: allow
-  - shell `*agent-gh pr checks*`: allow
-  - shell `*agent-gh pr comment*`: allow
-  - shell `*agent-gh run view*`: allow
-  - shell `*agent-gh run list*`: allow
+  - shell `gh pr view *`: allow
+  - shell `scripts/agent-gh pr view *`: allow
+  - shell `./scripts/agent-gh pr view *`: allow
+  - shell `agent-gh pr view *`: allow
+  - shell `gh pr diff *`: allow
+  - shell `scripts/agent-gh pr diff *`: allow
+  - shell `./scripts/agent-gh pr diff *`: allow
+  - shell `agent-gh pr diff *`: allow
+  - shell `gh pr checks *`: allow
+  - shell `scripts/agent-gh pr checks *`: allow
+  - shell `./scripts/agent-gh pr checks *`: allow
+  - shell `agent-gh pr checks *`: allow
+  - shell `gh pr comment *`: allow
+  - shell `scripts/agent-gh pr comment *`: allow
+  - shell `./scripts/agent-gh pr comment *`: allow
+  - shell `agent-gh pr comment *`: allow
+  - shell `gh run view *`: allow
+  - shell `scripts/agent-gh run view *`: allow
+  - shell `./scripts/agent-gh run view *`: allow
+  - shell `agent-gh run view *`: allow
+  - shell `gh run list *`: allow
+  - shell `scripts/agent-gh run list *`: allow
+  - shell `./scripts/agent-gh run list *`: allow
+  - shell `agent-gh run list *`: allow
+- This copy was installed without a project's `.engineering-team/config`, and does not know whether `gh` and `git` run through wrappers: its rules cover them both raw and through `scripts/agent-gh` and `scripts/agent-git`. Where `gh_cmd` or `git_cmd` names a wrapper, use only the wrapper: raw `gh`, `git commit`, `git push`, `git pull`, `git merge`, `git rebase`, `git cherry-pick`, `git revert` and `git tag` act as the owner.
 - Shell rules match command text. They are guardrails against mistakes, not a sandbox: never work around them.
 - Budget: at most 60 steps. When the budget is reached, write verification.md with the criteria you could check, mark the rest unverified, and give verdict fail if any criterion is unverified.
 
