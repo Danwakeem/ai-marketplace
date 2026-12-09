@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { parseYaml, splitFrontmatter } from '../scripts/lib/yaml.ts';
 import { ROOT } from './helpers.ts';
 
@@ -128,4 +129,20 @@ test('the github-agent-identity plugin is unchanged in shape and still self-cont
   for (const f of ['SKILL.md', 'scripts/install.sh', 'scripts/create-app.mjs', 'templates/agent-git', 'templates/agent-gh', 'templates/gh-agent-token', 'references/opencode-permissions.jsonc']) {
     assert.ok(existsSync(join(base, f)), f);
   }
+});
+
+// A shell function named like a command hides it: `reset() { ... }` made every later `reset` in
+// that script run the function instead of the terminal reset.
+test('no shell function shipped or used in tests is named like a system command', () => {
+  const files = [...plugins.flatMap((p) => shipped(p)), ...readdirSync(join(ROOT, 'tests')).map((f) => join(ROOT, 'tests', f)), join(ROOT, 'scripts', 'check')]
+    .filter((f) => statSync(f).isFile() && (f.endsWith('.sh') || /^#!.*\b(ba)?sh\b/.test(readFileSync(f, 'utf8').split('\n')[0])));
+  const names = new Map<string, string>();
+  for (const f of files) {
+    for (const m of readFileSync(f, 'utf8').matchAll(/^\s*([A-Za-z_][A-Za-z0-9_-]*)\(\)\s*\{/gm)) names.set(m[1], relative(ROOT, f));
+  }
+  assert.ok(names.size > 20, 'found the functions');
+  const found = spawnSync('/bin/sh', ['-c', 'for n in "$@"; do p=$(command -v "$n") && case $p in /*) echo "$n $p" ;; esac; done', 'sh', ...names.keys()], {
+    encoding: 'utf8', env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+  }).stdout.trim().split('\n').filter(Boolean);
+  assert.deepEqual(found.map((l) => `${names.get(l.split(' ')[0])}: ${l}`), []);
 });

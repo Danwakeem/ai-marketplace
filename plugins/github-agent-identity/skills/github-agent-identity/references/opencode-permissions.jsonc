@@ -1,18 +1,24 @@
 // Add to the project's opencode.jsonc "permissions" array (replace CONFIG_NAME). Last matching rule wins.
 // Agents act on GitHub only through the wrappers; raw git/gh would use the human's identity.
-// Note: shell rules match command TEXT. The two "secret" rules below also block merely mentioning those
+// Note: shell rules match command TEXT. The "secret" rules below also block merely mentioning those
 // names in a command (e.g. grep/cat of the minter script); use the read/grep tools for inspection.
 [
   { "action": "shell", "resource": "git push*", "effect": "deny" },
   { "action": "shell", "resource": "git commit*", "effect": "deny" },
   { "action": "shell", "resource": "git merge*", "effect": "deny" },
+  // merge-base only reads history; the rule above matches it by its prefix.
+  { "action": "shell", "resource": "git merge-base *", "effect": "allow" },
   { "action": "shell", "resource": "git rebase*", "effect": "deny" },
   { "action": "shell", "resource": "git cherry-pick*", "effect": "deny" },
   { "action": "shell", "resource": "git revert*", "effect": "deny" },
   { "action": "shell", "resource": "git tag*", "effect": "deny" },
   { "action": "shell", "resource": "gh *", "effect": "deny" },
-  { "action": "shell", "resource": "*scripts/agent-git *", "effect": "allow" },
-  { "action": "shell", "resource": "*scripts/agent-gh *", "effect": "allow" },
+  // Allows start with the wrapper, never with '*': '*scripts/agent-gh *' would also allow a raw
+  // command that merely mentions it (gh pr merge 1 --body "use scripts/agent-gh pr view").
+  { "action": "shell", "resource": "scripts/agent-git *", "effect": "allow" },
+  { "action": "shell", "resource": "./scripts/agent-git *", "effect": "allow" },
+  { "action": "shell", "resource": "scripts/agent-gh *", "effect": "allow" },
+  { "action": "shell", "resource": "./scripts/agent-gh *", "effect": "allow" },
   { "action": "shell", "resource": "*scripts/agent-gh *--admin*", "effect": "deny" },
   { "action": "shell", "resource": "*scripts/agent-git push* main", "effect": "deny" },
   { "action": "shell", "resource": "*scripts/agent-git push* main *", "effect": "deny" },
@@ -24,6 +30,7 @@
   { "action": "shell", "resource": "sh *gh-agent-token*", "effect": "deny" },
   // The App key and token cache.
   { "action": "shell", "resource": "*.config/CONFIG_NAME/*", "effect": "deny" },
+  { "action": "shell", "resource": "*github-app.pem*", "effect": "deny" },
   { "action": "read", "resource": "~/.config/CONFIG_NAME/*", "effect": "deny" },
   { "action": "edit", "resource": "~/.config/CONFIG_NAME/*", "effect": "deny" }
 ]

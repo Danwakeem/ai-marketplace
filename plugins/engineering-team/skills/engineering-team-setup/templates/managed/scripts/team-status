@@ -86,8 +86,15 @@ field() { # field KEY <FILE: a simple frontmatter value
 echo "== team-status =="
 echo "config:     remote=$remote main_branch=$main git_cmd=$git_cmd gh_cmd=$gh_cmd"
 echo "            merge_policy=$(config merge_policy owner) review_command=$(config review_command '(native reviewer)')"
+# --prune drops branches deleted on the remote (merged with --delete-branch). Identity
+# wrappers from before it was supported refuse it: then fetch without it, and say so.
 if [ "$fetch" -eq 1 ]; then
-  if ! run_words "$git_cmd" fetch --prune --quiet "$remote" >/dev/null 2>&1; then
+  if run_words "$git_cmd" fetch --prune --quiet "$remote" >/dev/null 2>&1; then
+    :
+  elif run_words "$git_cmd" fetch --quiet "$remote" >/dev/null 2>&1; then
+    echo "fetch:      without --prune ($git_cmd refused it); branches deleted on $remote may still be listed"
+    flag "'$git_cmd fetch --prune' is not supported: update the wrapper (skill github-agent-identity), or delete stale remote-tracking branches by hand"
+  else
     echo "fetch:      FAILED ($git_cmd fetch $remote); the state below may be stale"
     flag "fetching $remote failed: remote state may be stale"
   fi

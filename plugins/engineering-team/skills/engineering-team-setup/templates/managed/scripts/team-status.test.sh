@@ -140,6 +140,27 @@ expect_out "GitHub is unreachable" "gh down flagged"
 expect_out "T-0004  in-review" "gh down: branches still listed"
 rm -f "$TMP/gh-down"
 
+# An identity wrapper that refuses --prune (older agent-git): fetch without it, and say so.
+cat >"$TMP/bin/old-agent-git" <<'EOF2'
+#!/usr/bin/env bash
+for a in "$@"; do
+  case $a in -p | --prune) echo "agent-git: fetch: option '$a' is not supported" >&2 && exit 1 ;; esac
+done
+exec git "$@"
+EOF2
+chmod +x "$TMP/bin/old-agent-git"
+printf 'gh_cmd=%s\ngit_cmd=%s\n' "$TMP/bin/gh" "$TMP/bin/old-agent-git" >.engineering-team/config
+git checkout -q -b t-0007-new main && git push -q -u origin t-0007-new && git checkout -q main
+git update-ref -d refs/remotes/origin/t-0007-new
+run
+expect_code 0 "wrapper without --prune"
+expect_out "fetch:      without --prune ($TMP/bin/old-agent-git refused it)" "fetched without --prune"
+expect_out "fetch --prune' is not supported: update the wrapper" "flagged"
+expect_no_out "fetching origin failed" "not reported as a failed fetch"
+if git rev-parse --verify --quiet refs/remotes/origin/t-0007-new >/dev/null; then ok; else not_ok "the plain fetch ran: new remote branch fetched"; fi
+git push -q origin --delete t-0007-new && git branch -q -D t-0007-new
+printf 'gh_cmd=%s\n' "$TMP/bin/gh" >.engineering-team/config
+
 # Fetch failure is flagged, not fatal.
 git remote set-url origin "$TMP/missing.git"
 run
