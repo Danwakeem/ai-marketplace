@@ -212,9 +212,16 @@ Rules marked `level: required` can never become instructions only: generation an
 
 For rules that must bind every agent in a project, use the harness's own project settings. The setup skill helps with this, with your approval:
 
-- OpenCode: `permissions` in `opencode.jsonc`;
+- OpenCode: `permissions` in `opencode.jsonc`, plus `policies` for the clearest denies;
 - Claude Code: `permissions.deny` in `.claude/settings.json`;
 - Codex: `.codex/rules/*.rules` and the sandbox settings.
+
+In OpenCode, an agent's own allow beats a project-wide `permissions` deny. A `tool.use` policy deny holds against it once loaded, so copy the clearest denies into `policies` too, such as `shell:gh *` or `read:{env:HOME}/.config/<app>/*`. It's an extra layer, not a guarantee:
+- OpenCode can answer before policies have loaded, for a short time after it starts or reloads, so keep every rule in `permissions` as well.
+- Policies don't expand `~`; `{env:HOME}` needs a correct `HOME`.
+- Leave shell patterns that start with a wildcard out of policies: they also match text inside an allowed command, such as a comment's body, and nothing can lift a policy deny.
+
+The setup skill explains all of this to the owner.
 
 ### A project's own layer
 

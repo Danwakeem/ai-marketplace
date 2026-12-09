@@ -8,6 +8,7 @@
 // real configuration, sign-in or session is read or changed), and asks its permission API for a
 // decision on every case. No model is called and no command is run. Then checks project layers
 // (.engineering-team/agents/<agent>.md): their rules come last and win, and their model applies.
+// Then checks what the setup skill says about OpenCode policies, after they have loaded.
 // Then shows that a global
 // install cannot follow a project's config, and that a project install on top of it does.
 // Needs `opencode` on PATH. Not part of scripts/check, because CI has no OpenCode.
@@ -65,6 +66,15 @@ class Server {
       await sleep(200);
     }
     throw new Error(`opencode did not load agent '${agent}'`);
+  }
+  // Policies load last, and OpenCode answers before they have (R-0006): wait for the policy plugin.
+  async policiesReady() {
+    for (let i = 0; i < 300; i++) {
+      const plugins = await this.api('GET', '/api/plugin');
+      if (plugins.data?.some((x: { id: string; state?: { status?: string } }) => x.id === 'opencode.config.policy' && x.state?.status === 'active')) return;
+      await sleep(200);
+    }
+    throw new Error('opencode did not load its policies');
   }
   async decide(agent: string, command: string, action = 'shell'): Promise<string> {
     const session = (await this.api('POST', '/api/session', { agent })).data.id;
@@ -137,6 +147,8 @@ async function main() {
         ['reviewer', 'shell', 'scripts/agent-gh pr view 1', 'allow'],
         ['reviewer', 'shell', 'gh pr view 1', 'deny'],
         ['architect', 'edit', 'src/prototype/x.ts', 'allow'],
+        ['architect', 'edit', 'scripts/work-check', 'deny'],
+        ['architect', 'edit', 'experiments/T-0001/bench.sh', 'allow'],
         ['architect', 'edit', 'src/app.ts', 'deny'],
         ['architect', 'notion_notion-search', '*', 'deny'],
         ['worker', 'notion_notion-search', '*', 'allow'],
@@ -161,6 +173,34 @@ async function main() {
     try {
       await server.ready('reviewer');
       check(`reviewer  ${probe}`, await server.decide('reviewer', probe), want);
+    } finally {
+      await server.stop();
+    }
+  }
+
+  // Policies, as the setup skill recommends them: with only a global install, in a project with wrappers.
+  {
+    const dir = mkdtempSync(join(scratch, 'policies-'));
+    const home = join(dir, 'home');
+    mkdirSync(home);
+    const p = project(dir, CONFIG.wrappers);
+    const policy = (resource: string) => ({ action: 'tool.use', resource, effect: 'deny' });
+    writeFileSync(join(p, 'opencode.jsonc'), JSON.stringify({
+      permissions: [{ action: 'shell', resource: 'gh *', effect: 'deny' }],
+      policies: [policy('shell:gh *'), policy('read:~/tilde/*'), policy('read:{env:HOME}/home/*'), policy('shell:*--admin*')],
+    }));
+    install(home, [], home);
+    console.log('\n== policies, once loaded, with only a global install ==');
+    const server = new Server(home, p, await freePort());
+    try {
+      await server.ready('reviewer');
+      await server.policiesReady();
+      for (const [label, agent, action, resource, want] of [
+        ['a policy deny beats the agent allow', 'reviewer', 'shell', 'gh pr comment 1 --body x', 'deny'],
+        ['~ is not expanded: matches nothing', 'reviewer', 'read', join(home, 'tilde', 'key'), 'allow'],
+        ['{env:HOME} is', 'reviewer', 'read', join(home, 'home', 'key'), 'deny'],
+        ['a wildcard-first shell policy blocks a comment body', 'reviewer', 'shell', 'scripts/agent-gh pr comment 1 --body "never use --admin"', 'deny'],
+      ]) check(`${agent.padEnd(9)} ${resource}  (${label})`, await server.decide(agent, resource, action), want);
     } finally {
       await server.stop();
     }

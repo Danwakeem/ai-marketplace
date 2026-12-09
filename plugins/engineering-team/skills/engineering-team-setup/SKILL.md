@@ -96,6 +96,25 @@ It records the tooling it manages in `.engineering-team/managed.lock`. It prints
 
   Add them only with the owner's approval, never weaken existing ones, and state in the PR which are enforced and which are only instructions.
 
+- **OpenCode policies, as a second lock.** An agent's own rules load after `opencode.jsonc`'s `permissions`, so an agent's allow beats a project-wide deny. A `tool.use` policy deny is checked after the agent's rules, so once loaded it holds against them. Recommend copying the clearest project-wide denies into `policies` as well, and keep every rule in `permissions`:
+
+  ```jsonc
+  "policies": [
+    { "action": "tool.use", "resource": "shell:gh *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:{env:HOME}/.config/<app>/*", "effect": "deny" }
+  ]
+  ```
+
+  Tell the owner, in these words or close to them:
+  - **It's an extra layer, not a guarantee.** For a short time after OpenCode starts or reloads its configuration, it can answer before the policies have loaded, and no upper limit for that time is known. In that gap, only the ordinary rules apply. That is why the rules stay in `permissions` too.
+  - **Policies don't expand `~`.** `read:~/x/*` silently matches nothing. Use `{env:HOME}`, which needs `HOME` to be the account's real home folder wherever OpenCode starts. If `HOME` is unset or empty, `read:{env:HOME}/x/*` becomes `read:/x/*` and guards the wrong folder.
+  - **Check the log after adding a deny.** OpenCode drops a statement that fails validation and only warns in the server log.
+  - **A policy applies to every agent**, including the executive. Don't make one for something an agent may legitimately do, such as a tool only the executive uses.
+  - A policy `allow` grants nothing: it only lifts an earlier, broader policy deny.
+
+  **Don't turn a shell pattern into a policy if it can match text inside an allowed command.** That covers patterns that start with a wildcard (`*--admin*`, `*chmod -R*`, `*scripts/gh-agent-token *`) and patterns for a shell running a script (`bash *x*`). As a policy they also match the body of a comment or a commit message, so `scripts/agent-gh pr comment 1 --body "never use --admin"` would be blocked, and no rule can lift it. Keep those in `permissions` only. Good policies start with the program's name: `shell:gh *`, `shell:git push *`, `shell:sudo *`.
+
 ### 5. Validate
 
 Run these and report the real output:
