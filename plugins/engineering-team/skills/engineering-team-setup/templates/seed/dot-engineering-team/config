@@ -13,6 +13,7 @@ main_branch=@@MAIN_BRANCH@@
 # the like are denied, because they would act as the owner. The Claude Code guard reads
 # this file on every call; agents installed at project scope for OpenCode and Codex are
 # built from it, so after a change run: install-agents.ts update --scope project
+# Per-agent project rules, models and instructions: .engineering-team/agents/<agent>.md
 git_cmd=git
 gh_cmd=gh
 

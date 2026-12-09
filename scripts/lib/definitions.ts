@@ -47,6 +47,19 @@ export interface AgentDef {
   permissions: Rule[];
   harness: Partial<Record<Harness, HarnessOverride>>;
   body: string;
+  // A project's own layer for this agent, combined in at project-scope installation.
+  layer?: Layer;
+}
+
+// Layer: one project file per agent (.<plugin>/agents/<id>.md) with extra rules, models and a
+// "This project" section. Its rules come after the shared ones, so they win.
+export interface Layer {
+  file: string; // project-relative path, for messages and generated headers
+  models: Partial<Record<Harness, string>>;
+  permissions: Rule[];
+  // OpenCode only, passed through as written: any OpenCode permission (for example an MCP tool).
+  opencode_permissions: { action: string; resource: string; effect: Effect }[];
+  body: string; // '' when the file has no text
 }
 
 export interface CommandDef {
@@ -114,6 +127,37 @@ class Checker {
   }
 }
 
+function parseRules(c: Checker, raw: Yaml | undefined, key: string): Rule[] {
+  const rules: Rule[] = [];
+  if (raw !== undefined && raw !== null && !Array.isArray(raw)) c.err(`frontmatter: '${key}' must be a list`);
+  (Array.isArray(raw) ? raw : []).forEach((r, i) => {
+    const where = `${key}[${i}]`;
+    if (!isObj(r)) return c.err(`${where}: must be a mapping`);
+    c.keys(r, ['action', 'resource', 'effect', 'level'], where);
+    rules.push({
+      action: c.oneOf(r, 'action', ACTIONS, where),
+      resource: c.str(r, 'resource', where),
+      effect: c.oneOf(r, 'effect', ['allow', 'deny', 'ask'] as const, where),
+      level: c.oneOf(r, 'level', ['guardrail', 'required'] as const, where, 'guardrail'),
+    });
+  });
+  return rules;
+}
+
+// placeholderErrors: {{gh}} and {{git}} may only start a shell rule, in a team with an identity.
+function placeholderErrors(file: string, rules: Rule[], config: TeamConfig | undefined): string[] {
+  const errors: string[] = [];
+  for (const r of rules) {
+    if (!r.resource.includes('{{')) continue;
+    if (r.action !== 'shell' || !/^\{\{(gh|git)\}\}( |$)/.test(r.resource) || r.resource.indexOf('{{', 2) >= 0) {
+      errors.push(`${file}: '${r.resource}': {{gh}} and {{git}} may only start a shell rule`);
+    } else if (!config?.identity_config) {
+      errors.push(`${file}: '${r.resource}': {{gh}} and {{git}} need a team with a GitHub identity (identity_config)`);
+    }
+  }
+  return errors;
+}
+
 function parseFile(path: string): { fm: Obj; body: string } {
   const text = readFileSync(path, 'utf8');
   const { yaml, body } = splitFrontmatter(text);
@@ -168,20 +212,7 @@ export function parseAgent(path: string, label = path): AgentDef {
     budget = { max_steps: typeof ms === 'number' ? ms : null, stop_when: c.str(budgetRaw, 'stop_when', 'budget') };
   }
 
-  const permissions: Rule[] = [];
-  const permsRaw = fm.permissions;
-  if (permsRaw !== undefined && permsRaw !== null && !Array.isArray(permsRaw)) c.err(`frontmatter: 'permissions' must be a list`);
-  (Array.isArray(permsRaw) ? permsRaw : []).forEach((r, i) => {
-    const where = `permissions[${i}]`;
-    if (!isObj(r)) return c.err(`${where}: must be a mapping`);
-    c.keys(r, ['action', 'resource', 'effect', 'level'], where);
-    permissions.push({
-      action: c.oneOf(r, 'action', ACTIONS, where),
-      resource: c.str(r, 'resource', where),
-      effect: c.oneOf(r, 'effect', ['allow', 'deny', 'ask'] as const, where),
-      level: c.oneOf(r, 'level', ['guardrail', 'required'] as const, where, 'guardrail'),
-    });
-  });
+  const permissions = parseRules(c, fm.permissions, 'permissions');
 
   const harness: AgentDef['harness'] = {};
   const hRaw = fm.harness;
@@ -328,14 +359,7 @@ export function validateTeam(team: Team, skillIds: string[]): string[] {
       if (d === a.id) errors.push(`${a.file}: an agent cannot delegate to itself`);
     }
     for (const s of a.skills) if (!skillIds.includes(s)) errors.push(`${a.file}: skill '${s}' does not exist in this plugin`);
-    for (const r of a.permissions) {
-      if (!r.resource.includes('{{')) continue;
-      if (r.action !== 'shell' || !/^\{\{(gh|git)\}\}( |$)/.test(r.resource) || r.resource.indexOf('{{', 2) >= 0) {
-        errors.push(`${a.file}: '${r.resource}': {{gh}} and {{git}} may only start a shell rule`);
-      } else if (!team.config?.identity_config) {
-        errors.push(`${a.file}: '${r.resource}': {{gh}} and {{git}} need a team with a GitHub identity (identity_config)`);
-      }
-    }
+    errors.push(...placeholderErrors(a.file, a.permissions, team.config));
     for (const m of a.body.matchAll(/\{\{([^}]*)\}\}/g)) {
       const [kind, arg] = m[1].split(':');
       if (kind !== 'agent' || !(ids.has(arg) || (BUILTIN_AGENTS as readonly string[]).includes(arg))) {
@@ -392,4 +416,83 @@ export function loadTeam(pluginDir: string): Team {
   const cross = validateTeam(team, skillIds);
   if (cross.length) throw new DefinitionError(cross.join('\n'));
   return team;
+}
+
+export const MODEL_ID = /^[A-Za-z0-9._:/@#+-]+$/;
+const OPENCODE_ACTION_NAME = /^[A-Za-z0-9_.*-]+$/;
+
+// layerDir: where a project keeps its layer files for a team.
+export function layerDir(config: TeamConfig): string {
+  return `.${config.plugin}/agents`;
+}
+
+// loadLayers: the project's layer files for a team, validated. Every file must name an agent of
+// the team, so a misspelt name fails instead of being ignored. The installer only reads them.
+export function loadLayers(project: string, team: Team): Map<string, Layer> {
+  const rel = layerDir(team.config);
+  const dir = join(project, rel);
+  const layers = new Map<string, Layer>();
+  if (!existsSync(dir)) return layers;
+  const errors: string[] = [];
+  const ids = team.agents.map((a) => a.id);
+  for (const f of readdirSync(dir).sort()) {
+    const label = `${rel}/${f}`;
+    if (!f.endsWith('.md')) {
+      errors.push(`${label}: not a layer file (expected <agent>.md)`);
+      continue;
+    }
+    const id = f.slice(0, -3);
+    if (!ids.includes(id)) {
+      errors.push(`${label}: no agent '${id}' in ${team.config.plugin} (expected one of ${ids.join(', ')})`);
+      continue;
+    }
+    let parsed;
+    try {
+      const text = readFileSync(join(dir, f), 'utf8');
+      // A file with only text and no frontmatter is a layer with only a "This project" section.
+      parsed = /^\uFEFF?---\r?\n/.test(text) ? parseFile(join(dir, f)) : { fm: {} as Obj, body: text.replace(/^\s*\n/, '').replace(/\s*$/, '\n') };
+    } catch (e) {
+      errors.push(`${label}: ${(e as Error).message}`);
+      continue;
+    }
+    const { fm, body } = parsed;
+    const c = new Checker(label);
+    c.keys(fm, ['model', 'permissions', 'opencode_permissions'], 'frontmatter');
+    const models: Layer['models'] = {};
+    if (fm.model !== undefined && fm.model !== null) {
+      if (!isObj(fm.model)) c.err(`frontmatter: 'model' must be a mapping of harness to model id`);
+      else {
+        c.keys(fm.model, [...HARNESSES], 'model');
+        for (const h of HARNESSES) {
+          const v = fm.model[h];
+          if (v === undefined || v === null) continue;
+          if (typeof v !== 'string' || !MODEL_ID.test(v)) c.err(`model.${h}: must be a model id without spaces or quotes`);
+          else models[h] = v;
+        }
+      }
+    }
+    const permissions = parseRules(c, fm.permissions, 'permissions');
+    const opencode_permissions: Layer['opencode_permissions'] = [];
+    const raw = fm.opencode_permissions;
+    if (raw !== undefined && raw !== null && !Array.isArray(raw)) c.err(`frontmatter: 'opencode_permissions' must be a list`);
+    (Array.isArray(raw) ? raw : []).forEach((r, i) => {
+      const where = `opencode_permissions[${i}]`;
+      if (!isObj(r)) return c.err(`${where}: must be a mapping`);
+      c.keys(r, ['action', 'resource', 'effect'], where);
+      const action = c.str(r, 'action', where);
+      if (action && !OPENCODE_ACTION_NAME.test(action)) c.err(`${where}: 'action' must be an OpenCode permission name`);
+      opencode_permissions.push({ action, resource: c.str(r, 'resource', where), effect: c.oneOf(r, 'effect', ['allow', 'deny', 'ask'] as const, where) });
+    });
+    c.errors.push(...placeholderErrors(label, permissions, team.config));
+    if (/^#{1,2} /m.test(body)) c.err('use ### or deeper headings in the text: it goes under "## This project"');
+    if (c.errors.length) errors.push(...c.errors);
+    else layers.set(id, { file: label, models, permissions, opencode_permissions, body: body.trim() ? body : '' });
+  }
+  if (errors.length) throw new DefinitionError(errors.join('\n'));
+  return layers;
+}
+
+// withLayers: the team with each agent's layer attached.
+export function withLayers(team: Team, layers: Map<string, Layer>): Team {
+  return { ...team, agents: team.agents.map((a) => (layers.has(a.id) ? { ...a, layer: layers.get(a.id) } : a)) };
 }

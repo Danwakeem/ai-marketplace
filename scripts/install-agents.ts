@@ -18,7 +18,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { HARNESSES, loadTeam, loadTeamConfig, type Harness, type Team } from './lib/definitions.ts';
+import { HARNESSES, loadLayers, loadTeam, loadTeamConfig, MODEL_ID, withLayers, type Harness, type Team } from './lib/definitions.ts';
 import { EnforcementError, render, type Identity } from './lib/adapters.ts';
 import { readIdentity } from '../plugins/engineering-team/hooks/guard.mjs';
 import { isMain } from './lib/cli.ts';
@@ -145,7 +145,6 @@ export function detect(env: Env): { harness: Harness; binary: string | null; con
   return HARNESSES.map((h) => ({ harness: h, binary: onPath(h, env), config: configDir(h) }));
 }
 
-const MODEL_ID = /^[A-Za-z0-9._:/@#+-]+$/;
 
 export interface ModelsConfig {
   models: Partial<Record<Harness, Record<string, string>>>;
@@ -286,6 +285,39 @@ export function desired(team: Team, opts: Options, selections: Selection[], env:
     byFile.set(withRealParent(f.abs), f);
   }
   return { files: [...seen.values()], notes };
+}
+
+// layerNotes: which project layers this installation combines in, and what they set.
+function layerNotes(team: Team, selections: Selection[]): string[] {
+  const notes: string[] = [];
+  for (const a of team.agents) {
+    if (!a.layer || !selections.some((s) => s.wants('agents', a.id) && (!s.agents || s.agents.includes(a.id)))) continue;
+    const parts = [];
+    if (a.layer.permissions.length) parts.push(`${a.layer.permissions.length} rule(s), applied last`);
+    if (a.layer.opencode_permissions.length) parts.push(`${a.layer.opencode_permissions.length} OpenCode-only rule(s)`);
+    const models = Object.keys(a.layer.models);
+    if (models.length) parts.push(`model for ${models.join(', ')}`);
+    if (a.layer.body) parts.push('a "This project" section');
+    notes.push(`layer: ${a.layer.file}: ${parts.join('; ') || 'empty'}`);
+  }
+  return notes;
+}
+
+// currentFiles: what update would install now for each managed path (by sha256), so list can
+// report files that are unchanged since installed but out of date.
+function currentFiles(o: Options, manifest: Manifest, harnesses: Harness[], env: Env, pluginDir: string, plugin: string): { wanted: Map<string, string> | null; problem: string } {
+  try {
+    let team = loadTeam(pluginDir);
+    if (o.scope === 'project') team = withLayers(team, loadLayers(o.project, team));
+    const installed = harnesses.filter((h) => manifest.entries.some((e) => e.harness === h));
+    const fallback = installed.some((h) => !manifest.choices?.[h]?.models) ? loadModels(defaultConfig(o.scope, o.project, env, plugin), team).models : {};
+    const selections = installed.map((h) => ({ harness: h, ...recordedSelection(manifest, h, team), models: manifest.choices?.[h]?.models ?? fallback[h] ?? {} }));
+    const wanted = new Map<string, string>();
+    for (const f of desired(team, o, selections, env, pluginDir).files) wanted.set(key(o, f.abs), sha256(f.content));
+    return { wanted, problem: '' };
+  } catch (e) {
+    return { wanted: null, problem: (e as Error).message.split('\n')[0] };
+  }
 }
 
 // projectIdentity: gh_cmd and git_cmd from the project's config, for a project-scope install of a
@@ -645,12 +677,20 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
   if (o.command === 'list') {
     const entries = manifest.entries.filter((e) => harnesses.includes(e.harness));
     if (!entries.length) out.push(`nothing installed (${mpath})`);
+    const { wanted, problem } = entries.length ? currentFiles(o, manifest, harnesses, env, pluginDir, plugin) : { wanted: null, problem: '' };
+    let stale = 0;
     for (const e of entries) {
       const abs = absOf(o, e.path);
       const st = fileState(o, abs);
-      const state = st === 'missing' ? 'missing' : st !== 'file' ? 'not a file' : sha256(readFileSync(abs)) === e.sha256 ? 'ok' : 'modified';
+      let state = st === 'missing' ? 'missing' : st !== 'file' ? 'not a file' : sha256(readFileSync(abs)) === e.sha256 ? 'ok' : 'modified';
+      if (state === 'ok' && wanted && wanted.get(e.path) !== e.sha256) {
+        state = 'stale';
+        stale++;
+      }
       out.push(`${state.padEnd(10)} ${e.harness.padEnd(9)} ${e.component.padEnd(9)} ${e.id.padEnd(24)} ${abs}`);
     }
+    if (stale) out.push(`stale: unchanged since installed, but the definitions, a project layer or the project config changed since: run update${o.scope === 'project' ? ' --scope project' : ''}`);
+    if (problem) out.push(`(not compared with the current definitions: ${problem})`);
     return { code: 0, out };
   }
 
@@ -660,6 +700,13 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
       team = loadTeam(pluginDir);
     } catch (e) {
       return { code: 1, out: [(e as Error).message] };
+    }
+  }
+  if (o.command !== 'uninstall' && o.scope === 'project') {
+    try {
+      team = withLayers(team, loadLayers(o.project, team));
+    } catch (e) {
+      return { code: 1, out: ['refusing to install: a project layer is invalid', (e as Error).message] };
     }
   }
   if (o.agents) {
@@ -714,7 +761,7 @@ export function run(argv: string[], env: Env, cwd: string, pluginDir = PLUGIN_DI
       if (e instanceof UsageError) return { code: 1, out: [`refusing to install: ${e.message}`] };
       throw e;
     }
-    notes.push(...d.notes);
+    notes.push(...d.notes, ...layerNotes(team, selections));
     for (const s of selections) notes.push(...independenceWarnings(team, s.harness, s.models, s.agents).map((w) => `warning: ${w}`));
     steps = planInstall(o, d.files, manifest, o.command === 'update' ? harnesses : null);
   }

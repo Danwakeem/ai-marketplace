@@ -99,7 +99,7 @@ export function capabilities(team: Team, a: AgentDef, harness: Harness): Capabil
     const q = { opencode: ['native', '`question` denied'], claude: ['native', '`disallowedTools: AskUserQuestion`'], codex: ['prompt-only', 'no per-agent question switch'] } as const;
     caps.push({ capability: 'no direct questions to the owner', status: q[harness][0], detail: q[harness][1], enforcement: 'guardrail' });
   }
-  for (const r of a.permissions) {
+  for (const r of [...a.permissions, ...(a.layer?.permissions ?? [])]) {
     const label = `${r.action} \`${r.resource}\` → ${r.effect}`;
     const m = { opencode: ['native', `\`${OPENCODE_ACTION[r.action]}\` permission rule`], claude: ['adapted', 'guard hook (PreToolUse, onFailure: block)'], codex: ['prompt-only', 'Codex agents inherit the parent sandbox; no per-agent rules'] } as const;
     caps.push({ capability: label, status: m[harness][0], detail: m[harness][1], enforcement: r.level });
@@ -152,10 +152,20 @@ function substitute(team: Team, text: string, harness: Harness, variant: RenderC
 
 // rulesFor: an agent's rules as a harness applies them. Claude Code's guard resolves {{gh}} and
 // {{git}} on every call, so its rules keep them, shown as <gh_cmd> and <git_cmd>.
+// The project's layer rules follow the shared rules (and their owner-command denies), so they win.
+export function ruleParts(team: Team, a: AgentDef, harness: Harness, identity: Identity = UNKNOWN_IDENTITY): { shared: Rule[]; project: Rule[] } {
+  const project = a.layer?.permissions ?? [];
+  if (!team.config.identity_config) return { shared: a.permissions, project };
+  if (harness === 'claude') {
+    const show = (rules: Rule[]) => rules.map((r) => ({ ...r, resource: r.resource.replace(/^\{\{(gh|git)\}\}/, '<$1_cmd>') }));
+    return { shared: show(a.permissions), project: show(project) };
+  }
+  return { shared: expandRules(a.permissions, identity), project: expandRules(project, identity, false) };
+}
+
 export function rulesFor(team: Team, a: AgentDef, harness: Harness, identity: Identity = UNKNOWN_IDENTITY): Rule[] {
-  if (!team.config.identity_config) return a.permissions;
-  if (harness === 'claude') return a.permissions.map((r) => ({ ...r, resource: r.resource.replace(/^\{\{(gh|git)\}\}/, '<$1_cmd>') }));
-  return expandRules(a.permissions, identity);
+  const { shared, project } = ruleParts(team, a, harness, identity);
+  return [...shared, ...project];
 }
 
 function ownerCommands(tools: string[]): string {
@@ -189,10 +199,18 @@ function boundaries(team: Team, a: AgentDef, harness: Harness, variant: RenderCo
       ? '- You may ask the owner questions directly.'
       : '- Do not ask the owner questions. Report what you need to whoever delegated to you, and stop.',
   );
-  const rules = rulesFor(team, a, harness, identity);
-  if (rules.length) {
+  const { shared, project } = ruleParts(team, a, harness, identity);
+  const extra = harness === 'opencode' ? a.layer?.opencode_permissions ?? [] : [];
+  if (shared.length || project.length || extra.length) {
     lines.push('- File and command rules, in order; the last matching rule wins (`*` matches any characters, including `/`):');
-    for (const r of rules) lines.push(`  - ${r.action} \`${r.resource}\`: ${r.effect}`);
+    for (const r of shared) lines.push(`  - ${r.action} \`${r.resource}\`: ${r.effect}`);
+    if (project.length || extra.length) {
+      lines.push(`- Then this project's rules, from \`${a.layer!.file}\`. They come last, so they win:`);
+      for (const r of [...project, ...extra]) lines.push(`  - ${r.action} \`${r.resource}\`: ${r.effect}`);
+    }
+    if (harness !== 'opencode' && a.layer?.opencode_permissions.length) {
+      lines.push(`- \`${a.layer.file}\` also has rules for OpenCode only (\`opencode_permissions\`); ${HARNESS_TITLE[harness]} does not apply them.`);
+    }
     const note = identityNote(team, harness, identity);
     if (note) lines.push(note);
     lines.push('- Shell rules match command text. They are guardrails against mistakes, not a sandbox: never work around them.');
@@ -209,11 +227,14 @@ function boundaries(team: Team, a: AgentDef, harness: Harness, variant: RenderCo
 }
 
 function instructions(team: Team, a: AgentDef, harness: Harness, variant: RenderContext['variant'], identity?: Identity): string {
-  return `${substitute(team, a.body, harness, variant).replace(/\s*$/, '\n')}\n${boundaries(team, a, harness, variant, identity)}`;
+  const project = a.layer?.body ? `\n## This project\n\n${a.layer.body.replace(/\s*$/, '\n')}` : '';
+  return `${substitute(team, a.body, harness, variant).replace(/\s*$/, '\n')}${project}\n${boundaries(team, a, harness, variant, identity)}`;
 }
 
-function header(team: Team, file: string): string {
-  const origin = `Generated from ${file.replace(/^.*?(definitions\/)/, '$1')} by scripts/generate-agents.ts. Do not edit; change the definition and regenerate.`;
+function header(team: Team, file: string, layer?: string): string {
+  const origin = layer
+    ? `Generated from ${file.replace(/^.*?(definitions\/)/, '$1')} and this project's ${layer} by scripts/install-agents.ts. Do not edit; change the layer file and run update.`
+    : `Generated from ${file.replace(/^.*?(definitions\/)/, '$1')} by scripts/generate-agents.ts. Do not edit; change the definition and regenerate.`;
   return [origin, ...(team.license ? ['', ...team.license.split('\n')] : [])].map((l) => `# ${l}`.trimEnd() + '\n').join('');
 }
 
@@ -234,14 +255,16 @@ function renderOpenCode(team: Team, ctx: RenderContext): OutputFile[] {
     for (const d of a.delegates_to) perms.push({ action: 'subagent', resource: agentName(team, d, 'opencode'), effect: 'allow' });
     if (!a.ask_user) perms.push({ action: 'question', resource: '*', effect: 'deny' });
     for (const r of rulesFor(team, a, 'opencode', ctx.identity)) perms.push({ action: OPENCODE_ACTION[r.action], resource: r.resource, effect: r.effect });
+    for (const r of a.layer?.opencode_permissions ?? []) perms.push({ action: r.action, resource: r.resource, effect: r.effect });
     const fm: Record<string, Yaml> = { description: a.description, mode: a.mode };
-    if (ctx.models[a.id]) fm.model = ctx.models[a.id];
+    const model = a.layer?.models[ctx.harness] ?? ctx.models[a.id];
+    if (model) fm.model = model;
     if (a.harness.opencode?.color) fm.color = a.harness.opencode.color;
     if (a.budget.max_steps) fm.steps = a.budget.max_steps;
     fm.permissions = perms;
     files.push({
       path: `agents/${localName(team, a.id, 'opencode')}.md`,
-      content: frontmatter(header(team, a.file), fm) + '\n' + instructions(team, a, 'opencode', 'standalone', ctx.identity),
+      content: frontmatter(header(team, a.file, a.layer?.file), fm) + '\n' + instructions(team, a, 'opencode', 'standalone', ctx.identity),
       component: 'agent',
       id: a.id,
     });
@@ -266,7 +289,7 @@ export interface GuardPolicy {
   version: 1;
   plugin_prefix: string;
   identity_config?: string; // the guard resolves {{gh}} and {{git}} from this project file
-  agents: Record<string, { delegates: string[]; ask_user: boolean; rules: { action: string; resource: string; effect: string }[] }>;
+  agents: Record<string, { delegates: string[]; ask_user: boolean; rules: { action: string; resource: string; effect: string }[]; project_rules?: { action: string; resource: string; effect: string }[] }>;
 }
 
 // The whole team, whatever is being installed: agents installed in separate runs share this file.
@@ -277,6 +300,7 @@ export function guardPolicy(team: Team): GuardPolicy {
       delegates: a.delegates_to.map((d) => localName(team, d, 'claude')),
       ask_user: a.ask_user,
       rules: a.permissions.map((r) => ({ action: r.action, resource: r.resource, effect: r.effect })),
+      ...(a.layer?.permissions.length ? { project_rules: a.layer.permissions.map((r) => ({ action: r.action, resource: r.resource, effect: r.effect })) } : {}),
     };
   }
   return { version: 1, plugin_prefix: `${team.config.plugin}:`, ...(team.config.identity_config ? { identity_config: team.config.identity_config } : {}), agents };
@@ -290,7 +314,8 @@ function renderClaude(team: Team, ctx: RenderContext): OutputFile[] {
     if (!selected(ctx, a.id)) continue;
     const name = localName(team, a.id, 'claude');
     const fm: Record<string, Yaml> = { name, description: a.description };
-    if (ctx.models[a.id]) fm.model = ctx.models[a.id];
+    const model = a.layer?.models[ctx.harness] ?? ctx.models[a.id];
+    if (model) fm.model = model;
     if (a.harness.claude?.color) fm.color = a.harness.claude.color;
     if (a.budget.max_steps) fm.maxTurns = a.budget.max_steps;
     const disallowed = [];
@@ -313,7 +338,7 @@ function renderClaude(team: Team, ctx: RenderContext): OutputFile[] {
     }
     files.push({
       path: `agents/${name}.md`,
-      content: frontmatter(header(team, a.file), fm) + '\n' + instructions(team, a, 'claude', ctx.variant),
+      content: frontmatter(header(team, a.file, a.layer?.file), fm) + '\n' + instructions(team, a, 'claude', ctx.variant),
       component: 'agent',
       id: a.id,
     });
@@ -367,11 +392,12 @@ function renderCodex(team: Team, ctx: RenderContext): OutputFile[] {
     if (!selected(ctx, a.id)) continue;
     const name = localName(team, a.id, 'codex');
     const text = instructions(team, a, 'codex', 'standalone', ctx.identity);
-    const model = ctx.models[a.id] ? `model = ${tomlString(ctx.models[a.id])}\n` : '';
+    const chosen = a.layer?.models.codex ?? ctx.models[a.id];
+    const model = chosen ? `model = ${tomlString(chosen)}\n` : '';
     if (a.mode === 'subagent') {
       files.push({
         path: `agents/${name}.toml`,
-        content: `${header(team, a.file)}name = ${tomlString(name)}\ndescription = ${tomlString(a.description)}\n${model}developer_instructions = ${tomlMultiline(text, a.file)}\n`,
+        content: `${header(team, a.file, a.layer?.file)}name = ${tomlString(name)}\ndescription = ${tomlString(a.description)}\n${model}developer_instructions = ${tomlMultiline(text, a.file)}\n`,
         component: 'agent',
         id: a.id,
       });
@@ -380,7 +406,7 @@ function renderCodex(team: Team, ctx: RenderContext): OutputFile[] {
     const sandbox = a.harness.codex?.profile_sandbox ? `sandbox_mode = ${tomlString(a.harness.codex.profile_sandbox)}\n` : '';
     files.push({
       path: `${name}.config.toml`,
-      content: `${header(team, a.file)}# Profile: codex --profile ${name}\n${model}${sandbox}developer_instructions = ${tomlMultiline(text, a.file)}\n`,
+      content: `${header(team, a.file, a.layer?.file)}# Profile: codex --profile ${name}\n${model}${sandbox}developer_instructions = ${tomlMultiline(text, a.file)}\n`,
       component: 'profile',
       id: a.id,
     });

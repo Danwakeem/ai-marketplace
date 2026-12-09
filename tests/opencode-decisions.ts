@@ -6,7 +6,9 @@
 // For each identity setting in tests/identity-cases.ts, installs the team at project scope into a
 // scratch git repository, starts `opencode serve` with a throwaway HOME and XDG directories (so no
 // real configuration, sign-in or session is read or changed), and asks its permission API for a
-// decision on every case. No model is called and no command is run. Then shows that a global
+// decision on every case. No model is called and no command is run. Then checks project layers
+// (.engineering-team/agents/<agent>.md): their rules come last and win, and their model applies.
+// Then shows that a global
 // install cannot follow a project's config, and that a project install on top of it does.
 // Needs `opencode` on PATH. Not part of scripts/check, because CI has no OpenCode.
 
@@ -64,9 +66,9 @@ class Server {
     }
     throw new Error(`opencode did not load agent '${agent}'`);
   }
-  async decide(agent: string, command: string): Promise<string> {
+  async decide(agent: string, command: string, action = 'shell'): Promise<string> {
     const session = (await this.api('POST', '/api/session', { agent })).data.id;
-    const r = await this.api('POST', `/api/session/${session}/permission`, { agent, action: 'shell', resources: [command] });
+    const r = await this.api('POST', `/api/session/${session}/permission`, { agent, action, resources: [command] });
     return r.data?.effect ?? `error: ${JSON.stringify(r)}`;
   }
   async stop() {
@@ -108,6 +110,37 @@ async function main() {
     try {
       await server.ready('reviewer');
       for (const c of CASES.filter((x) => x.setting === setting)) check(`${c.agent.padEnd(9)} ${c.command}`, await server.decide(c.agent, c.command), c.want);
+    } finally {
+      await server.stop();
+    }
+  }
+
+  {
+    const dir = mkdtempSync(join(scratch, 'layer-'));
+    const home = join(dir, 'home');
+    mkdirSync(home);
+    const p = project(dir, CONFIG.wrappers);
+    mkdirSync(join(p, '.engineering-team', 'agents'));
+    writeFileSync(join(p, '.engineering-team', 'agents', 'reviewer.md'), '---\nmodel:\n  opencode: example/layer-model\npermissions:\n  - action: shell\n    resource: "{{gh}} pr comment *"\n    effect: deny\n---\nReport in verification.md only.\n');
+    writeFileSync(join(p, '.engineering-team', 'agents', 'architect.md'), '---\npermissions:\n  - action: edit\n    resource: "*src/prototype/*"\n    effect: allow\nopencode_permissions:\n  - action: notion_*\n    resource: "*"\n    effect: deny\n---\n');
+    install(home, ['--scope', 'project'], p);
+    console.log('\n== project layers: rules applied last, model, OpenCode-only rules ==');
+    const server = new Server(home, p, await freePort());
+    try {
+      await server.ready('reviewer');
+      const reviewer = (await server.api('GET', '/api/agent')).data.find((a: { id: string }) => a.id === 'reviewer');
+      check('reviewer  model', `${reviewer?.model?.providerID}/${reviewer?.model?.id}`, 'example/layer-model');
+      const prompt = String(reviewer?.prompt ?? reviewer?.system ?? '');
+      check('reviewer  prompt: shared text, then "This project", then Boundaries', /independent reviewer[\s\S]*## This project\n\nReport in verification\.md only\.[\s\S]*## Boundaries/.test(prompt) ? 'yes' : 'no', 'yes');
+      for (const [agent, action, resource, want] of [
+        ['reviewer', 'shell', 'scripts/agent-gh pr comment 1 --body x', 'deny'],
+        ['reviewer', 'shell', 'scripts/agent-gh pr view 1', 'allow'],
+        ['reviewer', 'shell', 'gh pr view 1', 'deny'],
+        ['architect', 'edit', 'src/prototype/x.ts', 'allow'],
+        ['architect', 'edit', 'src/app.ts', 'deny'],
+        ['architect', 'notion_notion-search', '*', 'deny'],
+        ['worker', 'notion_notion-search', '*', 'allow'],
+      ]) check(`${agent.padEnd(9)} ${action} ${resource}`, await server.decide(agent, resource, action), want);
     } finally {
       await server.stop();
     }

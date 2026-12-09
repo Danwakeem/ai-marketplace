@@ -185,7 +185,7 @@ Model choices are per installation or per project, never in the definitions. A c
 
 The installer warns when the reviewer shares a model family with an author. The fix depends on the harness:
 
-- **OpenCode** runs any provider per agent, so give the reviewer a model from another family. Per project, `opencode.jsonc` can also set `"agents": {"reviewer": {"model": "..."}}`.
+- **OpenCode** runs any provider per agent, so give the reviewer a model from another family. Per project, set it in the agent's layer (see "A project's own layer").
 - **Claude Code and Codex** each run a single model family. For cross-family review, set `review_command` in the project's `.engineering-team/config`. The executive then runs the reviewer in another harness, from the task worktree, as a fresh, read-only-on-git reviewer session. For example:
   - `review_command=codex exec --profile team-reviewer` when authors run in Claude Code;
   - `review_command=claude -p --agent engineering-team:reviewer` when they run in Codex;
@@ -215,6 +215,44 @@ For rules that must bind every agent in a project, use the harness's own project
 - OpenCode: `permissions` in `opencode.jsonc`;
 - Claude Code: `permissions.deny` in `.claude/settings.json`;
 - Codex: `.codex/rules/*.rules` and the sandbox settings.
+
+### A project's own layer
+
+A project can add its own rules, models and instructions to each agent, without forking the team. Keep one file per agent in `.engineering-team/agents/<agent>.md`, for example `.engineering-team/agents/reviewer.md`:
+
+```markdown
+---
+model:                      # optional, per harness; wins over the installer's models
+  opencode: provider/model
+permissions:                # optional; same format as the definitions, {{gh}} and {{git}} included
+  - action: shell
+    resource: "*scripts/deploy*"
+    effect: deny
+opencode_permissions:       # optional; OpenCode only, any permission name, such as an MCP tool
+  - action: notion_*
+    resource: "*"
+    effect: deny
+---
+
+Text for the "This project" section: project terms, scratch folders, checks to run.
+Use ### or deeper headings.
+```
+
+Then install at project scope: `node scripts/install-agents.ts install --scope project`. For each agent with a layer, the installer writes one combined agent file:
+
+1. the shared definition's rules, then the GitHub identity denies, then the project's rules, which come last and so win;
+2. the shared instructions, then a `## This project` section with the layer's text;
+3. a "Boundaries" section that lists the combined rules, the project's marked as such.
+
+One file per agent matters in OpenCode. An agent file's rules load after `opencode.jsonc`, so rules put there would lose to the shared ones. An agent file without instructions would erase them.
+
+The installer only reads the layer. `install`, `update` and `uninstall` never write or delete it, and a file name that isn't an agent of the team is an error. After changing a layer, `list --scope project` marks the affected agent files `stale`, and `update --scope project` rebuilds them. A generated file you edited by hand stays a conflict, as before. Agents can't change their own layers: the worker may not edit `.engineering-team/`, and `.engineering-team/*` is in the default `owner_merge_paths`.
+
+| Harness | What the layer does | What it can't enforce |
+| --- | --- | --- |
+| OpenCode | Everything: rules, OpenCode-only rules, model, text | Shell rules match command text, as everywhere |
+| Claude Code, project install (`--harness claude --scope project`) | Rules (the guard applies them last), model, text | `opencode_permissions` (MCP tool names differ), and the plugin's agents (`engineering-team:reviewer`): the plugin is shared by every project and can't take a layer. In a project with a layer, install the agents instead of using the plugin. |
+| Codex, project install | Model and text; the rules become instructions | Any per-agent rule: Codex can't restrict one agent. A `level: required` rule stops the Codex install. The executive runs from a global profile, so it gets no layer. For enforced project-wide command rules, use `.codex/rules` |
 
 ### Resume across machines and harnesses
 
