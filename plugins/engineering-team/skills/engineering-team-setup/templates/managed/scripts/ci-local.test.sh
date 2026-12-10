@@ -525,5 +525,255 @@ expect_code 130 "interrupt"
 expect_out "ci-local: interrupted" "interrupt"
 expect_clean "interrupt"
 
+# --- step 7: the review gate ---
+gate="7 review gate"
+t=work/tasks/T-0002-b
+# The shellcheck step is covered above; a stub keeps these runs short.
+mkdir "$TMP/stubbin"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/stubbin/shellcheck"
+chmod +x "$TMP/stubbin/shellcheck"
+saved_path=$PATH
+PATH="$TMP/stubbin:$PATH"
+# gated_repo: new_repo whose branch holds a task T-0002 reviewed and set to done.
+gated_repo() {
+  new_repo
+  mkdir -p "$t"
+  contract | sed 's/^id: .*/id: T-0002/;s/^status: .*/status: in-review/' >"$t/contract.md"
+  echo "done" >"$t/result.md"
+  commit "T-0002: work"
+  reviewed=$(git rev-parse HEAD)
+  printf -- '---\nverdict: pass\nmodel: test\nreviewed_head: %s\n---\n' "$reviewed" >"$t/verification.md"
+  sed 's/^status: .*/status: done/' "$t/contract.md" >c && mv c "$t/contract.md"
+  commit "T-0002: verification"
+}
+
+new_repo
+run
+expect_code 0 "no task changed"
+expect_out "N/A  $gate" "no task changed"
+expect_out "the branch changes no task directory" "no task changed"
+
+new_repo
+echo note >work/tasks/T-0001-a/result.md
+commit "task not done"
+echo more >>other.txt
+commit more
+run
+expect_code 0 "task not done"
+expect_out "T-0001 is 'in-progress', not done; review-gate not applied" "task not done"
+
+gated_repo
+run
+expect_code 0 "reviewed task"
+expect_out "PASS  $gate" "reviewed task"
+expect_out "merge: owner (merge_policy is 'owner')" "merge: owner is printed, not a failure"
+expect_clean "reviewed task"
+run --no-merge
+expect_code 0 "reviewed task, local --no-merge"
+expect_out "PASS  $gate" "reviewed task, local --no-merge"
+expect_clean "reviewed task, local --no-merge"
+
+echo sneaky >>other.txt
+commit "after review"
+fails "file changed after review" "$gate"
+expect_out "other.txt: changed after the reviewed commit" "file changed after review: named"
+run --no-merge
+expect_code 1 "file changed after review, --no-merge"
+expect_out "FAIL  $gate" "file changed after review, --no-merge"
+expect_clean "file changed after review, --no-merge"
+
+# A pull_request run judges the PR head, not GitHub's merge commit: main moving
+# on after the review is not a change to the PR.
+gated_repo
+git checkout --quiet main
+echo main >>file.txt
+commit main-moves
+git update-ref refs/remotes/origin/main HEAD
+git checkout --quiet --detach main
+git merge --quiet --no-ff --no-edit branch
+export GITHUB_EVENT_NAME=pull_request
+run --no-merge
+expect_code 0 "pull_request: main moved after review"
+expect_out "PASS  $gate" "pull_request: main moved after review"
+expect_clean "pull_request: main moved after review"
+git checkout --quiet branch
+echo sneaky >>other.txt
+commit "after review"
+git checkout --quiet --detach main
+git merge --quiet --no-ff --no-edit branch
+run --no-merge
+expect_code 1 "pull_request: changed after review"
+expect_out "other.txt: changed after the reviewed commit" "pull_request: changed after review"
+# A pull_request run without a merge commit cannot find the head: fail.
+git checkout --quiet main
+run --no-merge
+expect_code 1 "pull_request without a merge commit"
+expect_out "FAIL  $gate" "pull_request without a merge commit"
+unset GITHUB_EVENT_NAME
+
+# A push run judges the pushed commit, even when it is itself a merge of main.
+gated_repo
+git checkout --quiet main
+echo main >>file.txt
+commit main-moves
+git update-ref refs/remotes/origin/main HEAD
+git checkout --quiet branch
+git merge --quiet --no-ff --no-edit main
+export GITHUB_EVENT_NAME=push GITHUB_REF_NAME=branch
+run --no-merge
+expect_code 1 "push: main merged in after review"
+expect_out "file.txt: changed after the reviewed commit" "push: main merged in after review"
+# After the squash merge there is no PR left, and reviewed_head is gone.
+export GITHUB_REF_NAME=main
+git checkout --quiet main
+git merge --quiet --squash branch >/dev/null
+commit squashed
+git update-ref refs/remotes/origin/main HEAD
+run --no-merge
+expect_code 0 "push on main"
+expect_out "N/A  $gate" "push on main"
+expect_out "no pull request to gate" "push on main: says why"
+unset GITHUB_EVENT_NAME GITHUB_REF_NAME
+
+# Every changed task is gated, not just the first.
+gated_repo
+echo more >>work/tasks/T-0001-a/contract.md
+sed 's/^status: .*/status: done/' work/tasks/T-0001-a/contract.md >c && mv c work/tasks/T-0001-a/contract.md
+echo "done" >work/tasks/T-0001-a/result.md
+commit "another done task, unverified"
+run --no-merge
+expect_code 1 "two tasks"
+expect_out "work/tasks/T-0001-a/verification.md: missing" "two tasks: the first"
+expect_out "work/tasks/T-0001-a/contract.md: changed after the reviewed commit" "two tasks: the second"
+
+# Without origin/main the gate fails; it never reports that there is nothing to do.
+gated_repo
+git update-ref -d refs/remotes/origin/main
+run --no-merge
+expect_code 1 "gate without origin/main"
+expect_out "FAIL  $gate" "gate without origin/main"
+
+# A directory work-check could confuse with another task is refused.
+gated_repo
+cp -R "$t" work/tasks/T-0002extra
+commit "odd name"
+run --no-merge
+expect_code 1 "odd task directory name"
+expect_out "work/tasks/T-0002extra: not named" "odd task directory name"
+
+gated_repo
+git mv "$t" kept
+ln -s ../../kept "$t"
+commit "symlinked task"
+run --no-merge
+expect_code 1 "symlinked task directory"
+expect_out "$t: a task directory must not be a symlink" "symlinked task directory"
+
+# A done task that is renamed or removed is still found.
+gated_repo
+git mv "$t" work/tasks/T-0002-c
+sed 's/^reviewer: .*/reviewer: none/' work/tasks/T-0002-c/contract.md >c && mv c work/tasks/T-0002-c/contract.md
+git rm -qf work/tasks/T-0002-c/verification.md
+echo sneaky >>other.txt
+commit "renamed, review dropped"
+run --no-merge
+expect_code 1 "renamed task, reviewer none"
+expect_out "the reviewer was lowered to 'none' in a task whose directory was renamed" "renamed task, reviewer none"
+
+# Added and removed on the branch: the net diff has no trace of it.
+gated_repo
+git rm -qr "$t"
+echo keep >work/tasks/.keep
+commit "task removed"
+run --no-merge
+expect_code 1 "branch-added done task removed"
+expect_out "FAIL  $gate" "branch-added done task removed"
+expect_out "its record has been removed" "branch-added done task removed"
+
+new_repo
+echo keep >work/tasks/.keep
+commit "not a task"
+run --no-merge
+expect_out "the changed paths under work/tasks/ belong to no task" "a file directly under work/tasks"
+expect_out "PASS  $gate" "a file directly under work/tasks"
+
+# An unfinished task with a space in its directory name is left alone.
+new_repo
+mkdir "work/tasks/T-0003-review gate"
+contract | sed 's/^id: .*/id: T-0003/;s/^status: .*/status: in-review/' >"work/tasks/T-0003-review gate/contract.md"
+echo "done" >"work/tasks/T-0003-review gate/result.md"
+commit "space in the name"
+run --no-merge
+expect_code 0 "space in a task directory name"
+expect_out "T-0003 is 'in-review', not done; review-gate not applied" "space in a task directory name"
+
+
+# A branch cannot name its own main branch: it must agree with the PR's base.
+gated_repo
+mkdir -p .engineering-team
+printf 'remote=origin\nmain_branch=branch\nmerge_policy=agent\n' >.engineering-team/config
+commit "point main at the branch"
+git update-ref refs/remotes/origin/branch HEAD
+git checkout --quiet main
+mkdir -p .engineering-team
+printf 'remote=origin\nmain_branch=main\n' >.engineering-team/config
+commit "main has a config"
+git update-ref refs/remotes/origin/main HEAD
+git checkout --quiet --detach main
+git merge --quiet --no-ff --no-edit -X theirs branch
+export GITHUB_EVENT_NAME=pull_request
+run --no-merge
+expect_code 1 "pull_request: branch names its own main"
+expect_out "remote and main_branch name origin/branch, but the base" "pull_request: branch names its own main"
+expect_out "FAIL  $gate" "pull_request: branch names its own main"
+unset GITHUB_EVENT_NAME
+
+# A task edited and fully reverted on the branch is not gated (it has no
+# reviewed_head, like any task done before the review gate existed).
+new_repo
+git checkout --quiet main
+mkdir -p work/tasks/T-0005-old
+contract | sed 's/^id: .*/id: T-0005/;s/^status: .*/status: done/;s/^reviewer: .*/reviewer: reviewer/' >work/tasks/T-0005-old/contract.md
+echo "done" >work/tasks/T-0005-old/result.md
+printf -- '---\nverdict: pass\n---\n' >work/tasks/T-0005-old/verification.md
+commit "an old done task"
+git update-ref refs/remotes/origin/main HEAD
+git checkout --quiet branch
+git merge --quiet --no-edit main
+echo typo >>work/tasks/T-0005-old/result.md
+commit "edit an old task"
+git revert --no-edit HEAD >/dev/null
+run --no-merge
+expect_code 0 "old task edited and reverted"
+expect_out "T-0005: back as it was at the fork; review-gate not applied" "old task edited and reverted"
+echo typo >>work/tasks/T-0005-old/result.md
+commit "edit an old task again"
+run --no-merge
+expect_code 1 "old task edited"
+expect_out "no reviewed_head" "old task edited"
+
+# The gate follows remote and main_branch from the config.
+gated_repo
+git checkout --quiet main
+mkdir -p .engineering-team
+printf 'remote=upstream\nmain_branch=main\n' >.engineering-team/config
+commit "config"
+git update-ref refs/remotes/upstream/main HEAD
+git update-ref -d refs/remotes/origin/main
+git checkout --quiet branch
+git merge --quiet --no-edit main
+reviewed=$(git rev-parse HEAD)
+printf -- '---\nverdict: pass\nmodel: test\nreviewed_head: %s\n---\n' "$reviewed" >"$t/verification.md"
+commit "re-verified"
+run
+expect_code 0 "gate with upstream/main"
+expect_out "PASS  $gate" "gate with upstream/main"
+echo sneaky >>other.txt
+commit "after review"
+run
+expect_code 1 "gate with upstream/main: change after review"
+expect_out "other.txt: changed after the reviewed commit" "gate with upstream/main: change after review"
+PATH=$saved_path
+
 echo "ci-local tests (bash $BASH_VERSION): $passed checks passed, $failed failed"
 [ "$failed" -eq 0 ]

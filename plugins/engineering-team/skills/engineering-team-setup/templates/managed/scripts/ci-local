@@ -25,7 +25,9 @@ checks there. Only committed changes are tested. Fetch first.
 
 Steps: 1 work-check lint, 2 scripts/*.test.sh, 3 the same under /bin/bash 3.x
 (opt-in), 4 shellcheck of the shell scripts in scripts/, 5 contract-diff,
-6 project checks (project_checks in .engineering-team/config; 'none' opts out).
+6 project checks (project_checks in .engineering-team/config; 'none' opts out),
+7 work-check review-gate --if-done for every task the branch touched (not on
+the main branch; a pull_request run judges the PR head, HEAD^2).
 
 Exit codes: 0 all steps pass, 1 a step or the merge failed, 2 usage error,
 129/130/143 interrupted
@@ -77,15 +79,16 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE # set when run from a git hook
 repo=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git repository"
 cd "$repo" || die "cannot enter $repo"
 
-# config KEY DEFAULT: a value from .engineering-team/config (key=value lines; never executed).
+# config KEY DEFAULT [FILE]: a value from FILE (default .engineering-team/config;
+# key=value lines; never executed).
 config() {
-  local value=''
-  if [ -f .engineering-team/config ]; then
+  local value='' file=${3:-.engineering-team/config}
+  if [ -f "$file" ]; then
     value=$(awk -v key="$1" '{ sub(/\r$/, "") }
       /^[ \t]*(#|$)/ { next }
       { i = index($0, "="); if (!i) next
         k = substr($0, 1, i - 1); gsub(/^[ \t]+|[ \t]+$/, "", k)
-        if (k == key) { v = substr($0, i + 1); gsub(/^[ \t]+|[ \t]+$/, "", v); print v; exit } }' .engineering-team/config)
+        if (k == key) { v = substr($0, i + 1); gsub(/^[ \t]+|[ \t]+$/, "", v); print v; exit } }' "$file")
   fi
   printf '%s' "${value:-$2}"
 }
@@ -159,19 +162,32 @@ fi
 #   pull_request: HEAD is the merge commit, so HEAD^1 is the PR base
 #   main:         HEAD^1 is the previous main
 #   branch:       the merge-base with the main branch covers the whole branch
-if [ -z "$base" ]; then
-  if [ -z "$context" ]; then
-    if [ "${GITHUB_EVENT_NAME-}" = pull_request ]; then
-      context=pull_request
+if [ -z "$context" ]; then
+  if [ "${GITHUB_EVENT_NAME-}" = pull_request ]; then
+    context=pull_request
+  else
+    if [ -n "${GITHUB_EVENT_NAME-}" ]; then
+      ref=${GITHUB_REF_NAME-}
     else
-      if [ -n "${GITHUB_EVENT_NAME-}" ]; then
-        ref=${GITHUB_REF_NAME-}
-      else
-        ref=$(git symbolic-ref --quiet --short HEAD) # empty when detached
-      fi
-      if [ "$ref" = "$main_branch" ]; then context=main; else context=branch; fi
+      ref=$(git symbolic-ref --quiet --short HEAD) # empty when detached
     fi
+    if [ "$ref" = "$main_branch" ]; then context=main; else context=branch; fi
   fi
+fi
+
+# The commit the review gate judges: the PR's head, never GitHub's merge commit.
+# Empty on the main branch, where there is no PR left to gate.
+if [ -n "$head" ]; then
+  gate_head=$head # passed in by default mode
+else
+  case $context in
+    main) gate_head='' ;;
+    pull_request) gate_head=$(sha 'HEAD^2') || gate_head='HEAD^2' ;; # missing: fails
+    *) gate_head=$(sha HEAD) ;;
+  esac
+fi
+
+if [ -z "$base" ]; then
   case $context in
     branch) base=$(git merge-base HEAD "$main_ref") || base='' ;;
     *) base='HEAD^1' ;;
@@ -295,6 +311,148 @@ project_step() {
   "./$project_checks"
 }
 
+# --- step 7: the review gate ---
+
+gate_tasks='' gate_tmp='' gate_touched=0
+
+# gate_names REV: REMOTE/BRANCH as REV's config names them; fails if REV has no config.
+gate_names() {
+  git cat-file blob "$1:.engineering-team/config" >"$gate_tmp/names" 2>/dev/null || return 1
+  printf '%s/%s' "$(config remote origin "$gate_tmp/names")" "$(config main_branch main "$gate_tmp/names")"
+}
+
+# gate_entries REV ID: REV's directories for task ID, with their tree hashes.
+gate_entries() {
+  local line
+  git ls-tree "$1" -- work/tasks/ | while IFS= read -r line; do
+    case ${line#*$'\t'} in work/tasks/"$2" | work/tasks/"$2"-* | \"work/tasks/"$2"-*) printf '%s\n' "$line" ;; esac
+  done
+}
+
+# gate_find: set gate_tasks to the IDs of the tasks the branch touched, and
+# gate_touched if it changed anything under work/tasks. Tasks are found in the net
+# diff and in each commit of the branch, so one renamed or removed still counts.
+# A task found only in the commits, and back where it was at the fork, is left
+# out. Fails if they cannot be worked out.
+gate_find() {
+  local fork dir path id net_ids='' kept status=0 head_names base_names
+  gate_tmp=$(mktemp -d "${TMPDIR:-/tmp}/ci-local-gate.XXXXXX") || return 1
+  # A branch must not choose the main branch it is compared with.
+  head_names=$(gate_names "$gate_head") || head_names=origin/main
+  if [ -n "$base_sha" ] && base_names=$(gate_names "$base_sha") && [ "$base_names" != "$head_names" ]; then
+    echo ".engineering-team/config: remote and main_branch name $head_names, but the base ($base_sha) names $base_names"
+    return 1
+  fi
+  fork=$(git merge-base "$gate_head" "refs/remotes/$main_ref") || {
+    echo "no merge-base of $gate_head with $main_ref (fetch it; CI: fetch-depth: 0)"
+    return 1
+  }
+  git diff-tree -r -z --name-only --no-renames "$fork" "$gate_head" -- work/tasks >"$gate_tmp/net" || return 1
+  git log -z --full-history --diff-merges=c --no-renames --name-only --format= \
+    "refs/remotes/$main_ref..$gate_head" -- work/tasks >"$gate_tmp/log" || return 1
+  cat "$gate_tmp/net" "$gate_tmp/log" >"$gate_tmp/changed"
+  while IFS= read -r -d '' path; do
+    path=${path#$'\n'}
+    [ -n "$path" ] || continue
+    gate_touched=1
+    case $path in
+      work/tasks/*/*)
+        dir=${path#work/tasks/}
+        dir=${dir%%/*}
+        ;;
+      work/tasks/*)
+        if [ "$(git ls-tree "$gate_head" -- "$path" | cut -c 1-6)" = 120000 ]; then
+          echo "$path: a task directory must not be a symlink"
+          status=1
+        fi
+        continue
+        ;;
+      *)
+        if [ "$(git ls-tree "$gate_head" -- "$path" | cut -c 1-6)" != 040000 ] &&
+          [ -n "$(git ls-tree "$gate_head" -- "$path")" ]; then
+          echo "$path: must be a directory"
+          status=1
+        fi
+        continue
+        ;;
+    esac
+    case $dir in
+      T-[0-9][0-9][0-9][0-9] | T-[0-9][0-9][0-9][0-9]-*)
+        id=${dir:0:6} # no whitespace, whatever the directory is called
+        case " $gate_tasks " in *" $id "*) ;; *) gate_tasks="$gate_tasks $id" ;; esac
+        ;;
+      *)
+        if git cat-file -e "$gate_head:work/tasks/$dir/contract.md" 2>/dev/null; then
+          echo "work/tasks/$dir: not named T-NNNN or T-NNNN-slug"
+          status=1
+        fi
+        ;;
+    esac
+  done <"$gate_tmp/changed"
+  while IFS= read -r -d '' path; do
+    case $path in work/tasks/T-[0-9][0-9][0-9][0-9]*/*) net_ids="$net_ids ${path:11:6}" ;; esac
+  done <"$gate_tmp/net"
+  # Edited and fully reverted on the branch: nothing of it merges.
+  kept=''
+  for id in $gate_tasks; do
+    case " $net_ids " in *" $id "*) kept="$kept $id" && continue ;; esac
+    gate_entries "$fork" "$id" >"$gate_tmp/fork-entries"
+    gate_entries "$gate_head" "$id" >"$gate_tmp/head-entries"
+    if [ -s "$gate_tmp/fork-entries" ] && cmp -s "$gate_tmp/fork-entries" "$gate_tmp/head-entries"; then
+      echo "$id: back as it was at the fork; review-gate not applied"
+    else
+      kept="$kept $id"
+    fi
+  done
+  gate_tasks=$kept
+  return "$status"
+}
+
+# gate_run: review-gate --if-done for each task, in a checkout of the gated head,
+# with this tree's work-check.
+gate_run() {
+  local id status=0
+  [ -n "${gate_tasks// /}" ] || {
+    echo "no task to gate: the changed paths under work/tasks/ belong to no task, or are back as they were"
+    return 0
+  }
+  git -c core.hooksPath=/dev/null worktree add --quiet --detach "$gate_tmp/head" "$gate_head" || return 1
+  for id in $gate_tasks; do
+    (cd "$gate_tmp/head" && bash "$repo/scripts/work-check" review-gate --if-done "$id") || status=1
+  done
+  return "$status"
+}
+
+review_gate_step() {
+  local name="7 review gate" found
+  echo
+  if [ -z "$gate_head" ]; then
+    echo "step 7 is not applicable: on the main branch there is no pull request to gate"
+    record N/A "$name"
+    return
+  fi
+  echo "== $name =="
+  gate_find
+  found=$?
+  if [ "$found" -ne 0 ]; then
+    record FAIL "$name"
+  elif [ "$gate_touched" -eq 0 ]; then
+    echo "the branch changes no task directory"
+    record N/A "$name"
+  elif gate_run; then
+    record PASS "$name"
+  else
+    record FAIL "$name"
+  fi
+}
+
+gate_stop() {
+  [ -n "$gate_tmp" ] || return 0
+  [ ! -e "$gate_tmp/head" ] || git worktree remove -f -f "$gate_tmp/head" >/dev/null 2>&1
+  rm -rf "$gate_tmp"
+}
+trap gate_stop EXIT
+
 step "1 lint (default bash)" bash scripts/work-check lint
 step "2 tests (default bash)" run_tests bash
 if [ "$old_bash" -eq 1 ]; then
@@ -313,6 +471,7 @@ if [ "$project_checks" = none ]; then
 else
   step "6 project checks ($project_checks)" project_step
 fi
+review_gate_step
 
 echo
 echo "== summary (head $head) =="
