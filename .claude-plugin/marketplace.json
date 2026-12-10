@@ -27,7 +27,7 @@
       "name": "engineering-team",
       "source": "./plugins/engineering-team",
       "description": "A portable AI engineering team (executive, architect, worker, reviewer) with task contracts, independent verification, PR-based delivery and repository-based handoff.",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "author": {
         "name": "Danwakeem",
         "url": "https://github.com/Danwakeem"

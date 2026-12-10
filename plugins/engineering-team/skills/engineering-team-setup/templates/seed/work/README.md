@@ -64,7 +64,24 @@ Record-only changes by the executive (`work/LOG.md`, `work/HANDOFF.md`, decision
 - `owner` (the default): agents get PRs to green and verified; the owner merges.
 - `agent`: the assignee merges once `review-gate` passes and CI is green. PRs touching a path in `owner_merge_paths` still wait for the owner.
 
-Changing the policy is an owner decision, recorded in `@@DECISIONS_DIR@@/`. `review-gate` treats any change after the reviewed commit, including a change to the config, as needing a new review.
+Changing the policy is an owner decision, recorded in `@@DECISIONS_DIR@@/`.
+
+### Review gate
+
+The commit that merges must be the commit that was reviewed. `scripts/work-check review-gate T-NNNN` fails unless:
+
+- the task is `done`, its records pass lint, and nothing is uncommitted;
+- the task hasn't been removed after it was `done` or had a passing verdict, and its reviewer wasn't lowered if its directory was renamed;
+- `verification.md` has a passing verdict and a `reviewed_head` that is a full 40-character hash of an ancestor of `HEAD`;
+- since `reviewed_head`, only that `verification.md` and the contract's `status:` line have changed, and neither file's mode or type. Anything else, including `result.md`, the config or a merge of `<main>`, needs a new review. Renames count as changes to both names.
+
+A task with `reviewer: none` needs no verdict, unless it named a reviewer earlier on the branch (in any directory with its ID) or has a `verification.md`.
+
+When it passes it prints who merges. It prints `merge: owner (reason)` if the contract says `reviewer: owner`, if `merge_policy` is not `agent`, or if the branch adds, changes, renames or deletes a path matching `owner_merge_paths`. Otherwise it prints `merge: agent`. The strictest of three copies of the config applies: the branch's, the one where the branch left `<remote>/<main>`, and the one at the tip of `<remote>/<main>` now. Every copy must say `agent`, and the owner paths of all three count, so a branch can't loosen them and a rule added to `<main>` later still applies.
+
+A branch can't choose what it is compared with either. The gate fails if it can't find the merge-base with `<remote>/<main>`, if the config at the tip of `<remote>/<main>` names another remote or main branch, or if the remote's default branch (`<remote>/HEAD`, when git knows it) is another branch. In CI, `ci-local` also fails if the branch names a different remote or main branch than the PR's base does.
+
+CI runs it as step 7 for every task ID the branch touched, in its net diff or in any of its commits (added, changed, renamed or removed). It gates those that are `done` or were removed after finishing. A task the branch edited and then put back exactly as it was at the fork is left alone. `merge: owner` doesn't fail CI. A task that isn't `done` is not gated.
 
 ### Rules
 
@@ -89,7 +106,7 @@ scripts/team-status              # everything a resuming executive needs, read-o
 scripts/work-check lint [DIR]    # validate task records
 scripts/work-check board [DIR]   # tasks by status: id, status, assignee, title
 scripts/work-check contract-diff BASE_REF   # guard existing contracts against edits
-scripts/work-check review-gate T-NNNN       # before merging: review still valid? who may merge?
+scripts/work-check review-gate [--if-done] T-NNNN   # before merging: review still valid? who may merge?
 scripts/ci-local [--base REF] [--no-merge [--context CONTEXT]]   # run every CI check
 ```
 
@@ -112,5 +129,6 @@ scripts/ci-local [--base REF] [--no-merge [--context CONTEXT]]   # run every CI 
 4. `shellcheck` of the shell scripts in `scripts/`.
 5. `work-check contract-diff`.
 6. The project's own build, lint and test commands, in the script named by `project_checks` (default `scripts/ci-project`).
+7. `work-check review-gate --if-done` for every task the branch touched (see "Review gate"). A pull_request run judges the PR head, not GitHub's merge commit; on the main branch it does not apply.
 
 When the project's checks change, change `scripts/ci-project`, so CI and local runs stay identical.
