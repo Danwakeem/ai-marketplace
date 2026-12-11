@@ -4,6 +4,10 @@
 
 <What this project is for, who it serves, and how success is judged. The owner writes or confirms this.>
 
+## What matters now
+
+<The project's stage in a line (for example: one user, no outside users yet), then three short lists the reviewer judges against. Matters: what must work. Boundaries: the few security boundaries worth attacking (a task that changes one is `risk: boundary`). Doesn't block yet: what is only a suggestion at this stage, such as edge cases no real caller produces, hypothetical scale and hardening of the project's own tooling.>
+
 ## Project rules
 
 <Safety, security, data and domain rules every agent must follow, for example what must never be committed, which environments or accounts agents may use, and what counts as sensitive. Delete this placeholder only once the owner confirms there are none.>

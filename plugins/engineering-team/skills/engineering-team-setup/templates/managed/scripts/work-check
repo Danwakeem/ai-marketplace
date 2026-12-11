@@ -9,13 +9,10 @@ STATUSES="proposed ready in-progress in-review done blocked escalated cancelled"
 REVIEWERS="reviewer owner none"
 VERDICTS="pass pass-with-notes"
 KEYS="id title status objective assignee reviewer decisions"
+RISKS="standard boundary"
 HEADINGS="Objective
-Rationale
-Relevant decisions
 Scope
-Non-goals
 Acceptance criteria
-Dependencies
 Budget / stopping condition"
 
 usage() {
@@ -130,7 +127,7 @@ violation() {
 }
 
 lint_task() {
-  local dir=$1 name contract key id status reviewer prefix first heading verdict
+  local dir=$1 name contract key id status reviewer prefix first heading verdict risk
   name=${dir##*/}
   contract=$dir/contract.md
 
@@ -188,6 +185,15 @@ lint_task() {
   done <<EOF
 $HEADINGS
 EOF
+
+  # Optional; absent means standard.
+  risk=$(field "$contract" risk)
+  if [ -n "$risk" ] && ! one_of "$risk" "$RISKS"; then
+    violation "$contract" "invalid risk '$risk' (expected one of: $RISKS)"
+  fi
+  if [ "$risk" = boundary ] && ! has_heading "$contract" "Threat model"; then
+    violation "$contract" "missing heading '## Threat model', required when risk is 'boundary'"
+  fi
 
   case $status in
     in-review | done)
