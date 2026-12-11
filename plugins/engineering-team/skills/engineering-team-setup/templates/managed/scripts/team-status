@@ -6,7 +6,6 @@
 # files, branches or PRs. Works on a machine that has none of the worktrees:
 # in-flight tasks are read from the pushed task branches.
 # Installed by the engineering-team setup skill.
-# Must run on bash 3.2: no associative arrays, mapfile or ${var,,}.
 set -u
 export LC_ALL=C
 

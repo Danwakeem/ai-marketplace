@@ -70,15 +70,16 @@ scaffold
 expect_code 0 "fresh"
 for f in AGENTS.md .gitignore .engineering-team/config .engineering-team/managed.lock work/README.md work/LOG.md work/HANDOFF.md \
   work/tasks/.gitkeep work/templates/contract.md work/templates/verification.md docs/decisions/README.md docs/decisions/OPEN.md \
-  scripts/work-check scripts/work-check.test.sh scripts/ci-local scripts/ci-local.test.sh scripts/team-status scripts/team-status.test.sh scripts/ci-project; do
+  scripts/work-check scripts/team-status scripts/ci-project; do
   expect_file "$f" "fresh"
 done
+expect_no_file scripts/work-check.test.sh "fresh: the tooling's tests stay in the plugin"
 expect_no_file .github/workflows/engineering-team.yml "fresh: no workflow unless asked"
 if [ -x scripts/work-check ] && [ -x scripts/ci-project ] && [ ! -x work/README.md ]; then ok; else not_ok "fresh: modes"; fi
 # Executable bits come from shebangs, even if the installed skill lost its file modes.
 find "$TMP/skill/templates" -type f -exec chmod a-x {} +
 mkdir -p "$TMP/modes" && (cd "$TMP/modes" && git init -q && "$BASH" "$TMP/skill/scripts/scaffold" >/dev/null)
-if [ -x "$TMP/modes/scripts/ci-local" ] && [ -x "$TMP/modes/scripts/ci-project" ] && [ ! -x "$TMP/modes/AGENTS.md" ]; then ok; else not_ok "modes from shebangs"; fi
+if [ -x "$TMP/modes/scripts/team-status" ] && [ -x "$TMP/modes/scripts/ci-project" ] && [ ! -x "$TMP/modes/AGENTS.md" ]; then ok; else not_ok "modes from shebangs"; fi
 copy_skill
 if grep -rq '@@' --exclude-dir=.git .; then not_ok "fresh: unexpanded placeholders: $(grep -rl '@@' --exclude-dir=.git .)"; else ok; fi
 grep -q '^## Engineering team' AGENTS.md && ok || not_ok "fresh: AGENTS.md has the team section"
@@ -89,7 +90,7 @@ expect_out "integrate  no CI workflow" "fresh: workflow suggested"
 out=$(scripts/work-check lint 2>&1)
 code=$?
 expect_code 0 "fresh: records lint clean"
-[ "$(grep -c '  ' .engineering-team/managed.lock)" -eq 10 ] && ok || not_ok "fresh: 10 managed files in the lock"
+[ "$(grep -c '  ' .engineering-team/managed.lock)" -eq 6 ] && ok || not_ok "fresh: 6 managed files in the lock"
 
 # --- idempotent ---
 before=$(tree_sum)
@@ -185,18 +186,18 @@ expect_out "not a git repository" "not a git repository"
 new_repo
 scaffold --with-workflow
 git add -A && git commit -qm setup
-out=$(scripts/ci-local --no-merge --context main 2>&1)
+# What the workflow runs: red until the project's checks exist, then green.
+grep -q 'branches: \[main\]' .github/workflows/engineering-team.yml && ok || not_ok "workflow: runs on pushes to the main branch"
+out=$(scripts/ci-project 2>&1)
 code=$?
-expect_code 1 "ci-local before configuration"
-expect_out "FAIL  6 project checks" "ci-local fails closed on unconfigured project checks"
-expect_out "PASS  4 shellcheck" "templates pass shellcheck"
-expect_out "PASS  2 tests" "template test suites pass"
-sed 's/^project_checks=.*/project_checks=none/' .engineering-team/config >c && mv c .engineering-team/config
+expect_code 1 "ci-project before configuration"
+printf '#!/usr/bin/env bash\nexit 0\n' >scripts/ci-project
+git update-ref refs/remotes/origin/main HEAD
 git add -A && git commit -qm "no project code yet"
-git update-ref refs/remotes/origin/main HEAD~1
-out=$(scripts/ci-local --no-merge --context branch 2>&1)
+out=$(scripts/work-check lint 2>&1 && scripts/work-check pr HEAD origin/main 2>&1 && scripts/ci-project 2>&1)
 code=$?
-expect_code 0 "ci-local passes once configured"
+expect_code 0 "the workflow's steps pass once configured"
+expect_out "pr checks passed" "the workflow's steps pass once configured"
 
 echo "scaffold tests (bash $BASH_VERSION): $passed checks passed, $failed failed"
 [ "$failed" -eq 0 ]

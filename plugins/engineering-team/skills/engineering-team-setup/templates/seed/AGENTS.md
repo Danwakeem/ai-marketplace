@@ -18,6 +18,6 @@
 
 ## Checks
 
-`scripts/ci-local` runs every check, locally and in CI; the project's own build, lint and test commands are in `scripts/ci-project`.
+The project's own build, lint and test commands are in `scripts/ci-project`; CI runs it, with `scripts/work-check` for the task records. Before pushing, run only the tests for what you changed.
 
 @@INCLUDE:snippets/agents-section.md@@
