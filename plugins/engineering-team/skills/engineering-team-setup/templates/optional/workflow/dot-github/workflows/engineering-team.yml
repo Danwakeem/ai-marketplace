@@ -1,12 +1,17 @@
-# CI for the engineering team's checks. All checks live in scripts/ci-local (and the
-# project's own in scripts/ci-project), so CI and local runs cannot drift.
+# CI for the engineering team: the task records (scripts/work-check) and the
+# project's own build, lint and test commands (scripts/ci-project).
 # If branch protection requires this check, keep the job name stable: renaming it
 # blocks every merge until the protection rule is updated.
 name: engineering-team
 
 on:
   push:
+    branches: [@@MAIN_BRANCH@@]
   pull_request:
+
+concurrency:
+  group: engineering-team-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -18,11 +23,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # contract-diff needs the merge-base with the main branch
+          fetch-depth: 0 # the record checks need the merge-base with the main branch
           persist-credentials: false
 
       # Add the toolchains scripts/ci-project needs here (actions/setup-node,
       # actions/setup-python, astral-sh/setup-uv, ...), pinned to versions.
 
-      - name: Checks
-        run: scripts/ci-local --no-merge
+      - name: Task records
+        run: scripts/work-check lint
+
+      # GitHub checks out the merge of the pull request: HEAD^1 is the base, HEAD^2 the PR head.
+      - name: Contracts and review gate
+        if: github.event_name == 'pull_request'
+        run: scripts/work-check pr HEAD^2 HEAD^1
+
+      - name: Project checks
+        run: scripts/ci-project

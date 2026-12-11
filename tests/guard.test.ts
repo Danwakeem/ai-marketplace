@@ -95,7 +95,7 @@ test('worker: governance files are off limits; product code is not', () => {
 });
 
 test('architect: writes research, experiments and its own records; never the tooling that checks the work', () => {
-  for (const p of ['/repo/scripts/work-check', '/repo/scripts/agent-gh', '/repo/.worktrees/T-0003/scripts/ci-local', '/repo/tools/scripts/x.sh', '/repo/src/app.ts', '/repo/work/tasks/T-0003-x/verification.md', '/repo/.engineering-team/config']) {
+  for (const p of ['/repo/scripts/work-check', '/repo/scripts/agent-gh', '/repo/.worktrees/T-0003/scripts/team-status', '/repo/tools/scripts/x.sh', '/repo/src/app.ts', '/repo/work/tasks/T-0003-x/verification.md', '/repo/.engineering-team/config']) {
     assert.equal(call('architect', 'Edit', { file_path: p }).effect, 'deny', p);
   }
   for (const p of ['/repo/experiments/T-0003/run.sh', '/repo/.worktrees/T-0003/experiments/T-0003/scripts/bench.sh', '/repo/docs/research/R-0001.md', '/repo/.scratch/T-0003/x', '/repo/work/tasks/T-0003-x/result.md']) {

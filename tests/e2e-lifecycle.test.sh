@@ -72,8 +72,7 @@ set -euo pipefail
 EOF
 sed -e "s#^gh_cmd=.*#gh_cmd=$TMP/bin/gh#" -e 's/^merge_policy=.*/merge_policy=agent/' .engineering-team/config >c && mv c .engineering-team/config
 git add -A && git commit -qm "Set up the engineering team" && git push -q origin main
-out=$(scripts/ci-local 2>&1)
-expect_out "ci-local: PASS" "ci-local passes after setup"
+check scripts/ci-project
 
 # --- executive: contract in a task worktree ---
 git fetch -q origin
@@ -101,9 +100,9 @@ out=$("$TMP/bin/gh" pr create --title "T-0001: add a greeting")
 expect_out "example.invalid/pr/1" "PR opened"
 sed 's/^title: .*/title: Greet everyone/' work/tasks/T-0001-greeting/contract.md >c && mv c work/tasks/T-0001-greeting/contract.md
 git commit -qam "T-0001: easier contract"
-out=$(scripts/ci-local 2>&1)
+out=$(scripts/work-check pr HEAD origin/main 2>&1)
 expect_out "changed; only the 'status:' line may differ" "CI catches a rewritten contract"
-expect_out "FAIL  5 contract-diff" "CI catches a rewritten contract"
+expect_out "pr checks failed" "CI catches a rewritten contract"
 git reset -q --hard HEAD~1
 
 # --- reviewer: verifies the pushed head and writes verification.md (uncommitted) ---
@@ -126,8 +125,9 @@ echo "# late change" >>greet.sh
 git commit -qam "late" && out=$(scripts/work-check review-gate T-0001 2>&1)
 expect_out "greet.sh: changed after the reviewed commit" "late change caught"
 git reset -q --hard HEAD~1
-out=$(scripts/ci-local 2>&1)
-expect_out "ci-local: PASS" "ci-local passes on the task branch (merged with main)"
+out=$(scripts/work-check pr HEAD origin/main 2>&1 && scripts/ci-project 2>&1)
+expect_out "review-gate passed for T-0001" "CI's checks pass on the task branch"
+expect_out "pr checks passed" "CI's checks pass on the task branch"
 
 # Squash merge, as gh pr merge --squash --delete-branch would.
 cd "$TMP/app" || exit 1
