@@ -74,7 +74,7 @@ The operating model:
 - A contract is immutable once work starts, except for its `status:` line. CI enforces this with `work-check contract-diff`, also for a contract that the same PR adds.
 - A verdict only covers the commit it names. `work-check review-gate` refuses to merge anything that changed after the review.
 - Who merges is a project setting (`merge_policy`). The default is that the owner merges.
-- Recurring checks are deterministic scripts (`work-check`, `ci-local`, `team-status`), not repeated reasoning.
+- Recurring checks are deterministic scripts (`work-check`, `team-status`), not repeated reasoning.
 
 ### How the pieces fit
 
@@ -153,7 +153,7 @@ In the project, ask the executive (or any agent with the skill) to *"set up the 
    - `work/` with the README, LOG, HANDOFF, `tasks/` and `templates/`;
    - the decision index and `OPEN.md`;
    - `.engineering-team/config`;
-   - `scripts/work-check`, `ci-local` and `team-status`, with their tests;
+   - `scripts/work-check` and `team-status`;
    - `scripts/ci-project`;
    - `AGENTS.md` and `.gitignore` when they are missing;
    - optionally a CI workflow.
@@ -165,7 +165,7 @@ In the project, ask the executive (or any agent with the skill) to *"set up the 
 
 Setup never provisions infrastructure, creates credentials, changes branch protection, enables automatic merging or changes repository permissions.
 
-`scripts/ci-local` stays red until `scripts/ci-project` holds real checks, or you set `project_checks=none`. CI never passes without checking the project.
+CI stays red until `scripts/ci-project` holds real checks, so it never passes without checking the project. The workflow runs on pull requests and on pushes to the main branch: `scripts/work-check lint`, `scripts/work-check pr` (contracts and the review gate) and `scripts/ci-project`. The tooling's own tests run in this repository's CI, not in every project's.
 
 To update the project tooling later, run `bash <skill>/scripts/scaffold --status`, then `--update`. The update replaces only managed files you haven't changed.
 
@@ -332,7 +332,7 @@ Tested here:
   - installer idempotency, conflicts, `--force`, dry run, update and uninstall;
   - project scope, models config validation and path handling;
   - manifests and the leak scan;
-  - the project tooling (work-check, ci-local, team-status, scaffold);
+  - the project tooling (work-check, team-status, scaffold);
   - an end-to-end task lifecycle with a second clone resuming from the remote.
 - **Real discovery**, no model calls, in isolated temporary homes and projects:
   - OpenCode 2.4 loads all four agents with their permissions, the `team-resume` command and the skills;

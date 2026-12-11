@@ -10,7 +10,7 @@ This skill puts the operating model into a repository. Every agent then reads th
 - task contracts, results and verification;
 - the executive log and handoff;
 - decision records and open questions;
-- deterministic tooling: `work-check`, `ci-local`, `team-status`;
+- deterministic tooling: `work-check`, `team-status`;
 - team settings: `.engineering-team/config`.
 
 The agents themselves are installed separately: as a plugin, or with `scripts/install-agents.ts` from the marketplace repository. See its README.
@@ -51,7 +51,7 @@ Ask the owner, in one batch, each question with your recommendation first:
 
 1. **Existing conventions:** reuse the detected decision-record directory (recommended) or use `docs/decisions`.
 2. **Project checks:** the exact build, lint and test commands for `scripts/ci-project`, proposed from what you found. They should be deterministic and offline where possible.
-3. **CI:** add `.github/workflows/engineering-team.yml` (recommended when there is no CI), or call `scripts/ci-local --no-merge` from the existing CI.
+3. **CI:** add `.github/workflows/engineering-team.yml` (recommended when there is no CI), or run `scripts/work-check lint`, `scripts/work-check pr HEAD^2 HEAD^1` (pull requests) and `scripts/ci-project` from the existing CI.
 4. **GitHub identity:** keep `git`/`gh` (the agents act as the owner), or give the agents their own bot identity with skill `github-agent-identity` (recommended for any repository agents push to). Load that skill and follow it only if the owner agrees; never duplicate its steps here.
 5. **Models and independence:** which models the agents should use per harness, and whether the reviewer runs on a different model family. In OpenCode, any provider works per agent. Claude Code and Codex each run a single model family, so cross-family review there needs `review_command` (see below).
 6. **Merge policy:** keep `merge_policy=owner` (the default) or let agents merge when green and verified. Recording this is an owner decision; leave the open question in `OPEN.md` if they want to decide later.
@@ -69,7 +69,7 @@ It creates:
 - `work/` (README, LOG, HANDOFF, tasks, and templates);
 - the decision index and `OPEN.md`;
 - `.engineering-team/config`;
-- `scripts/work-check`, `ci-local` and `team-status`, with their tests;
+- `scripts/work-check` and `team-status` (their tests stay in the plugin and run in its CI, not the project's);
 - `scripts/ci-project`;
 - `AGENTS.md` and `.gitignore` when they are absent;
 - `.github/workflows/engineering-team.yml` with `--with-workflow`.
@@ -81,7 +81,7 @@ It records the tooling it manages in `.engineering-team/managed.lock`. It prints
 - **`AGENTS.md`:** if it existed, add the team section from `<skill>/templates/snippets/agents-section.md`. Replace `@@DECISIONS_DIR@@` and `@@MAIN_BRANCH@@`, and keep every existing rule. If the scaffold created it, fill in the product intent, project rules and technology with the owner, or leave the placeholders clearly marked.
 - **`CLAUDE.md`:** if it exists, Claude Code reads it instead of `AGENTS.md`. Add a line `@AGENTS.md` to it.
 - **`.gitignore`:** append `.worktrees/` and `.scratch/` if they are missing.
-- **`scripts/ci-project`:** replace the placeholder with the agreed commands and remove the `engineering-team: unconfigured` marker. If the project has no code yet, set `project_checks=none` in the config.
+- **`scripts/ci-project`:** replace the placeholder with the agreed commands and remove the `engineering-team: unconfigured` marker. If the project has no code yet, leave only `exit 0` in it.
 - **CI workflow:** add the toolchain setup steps `scripts/ci-project` needs, pinned to versions.
 - **`.engineering-team/config`:**
   - set `git_cmd` and `gh_cmd` (`scripts/agent-git` and `scripts/agent-gh` with the GitHub identity). With wrappers, recommend that the owner installs the agents at project scope for OpenCode (`install-agents.ts install --scope project`), and runs `update --scope project` after any change to these two lines. A global OpenCode install cannot read this file, so its reviewer keeps raw `gh`, which acts as the owner;
@@ -121,15 +121,12 @@ Run these and report the real output:
 
 ```bash
 scripts/work-check lint
-bash scripts/work-check.test.sh
-bash scripts/team-status.test.sh
-bash scripts/ci-local.test.sh
-scripts/ci-local --no-merge
+scripts/ci-project
 scripts/team-status --no-fetch
 bash <skill>/scripts/scaffold --status
 ```
 
-`ci-local` fails at step 6 until `scripts/ci-project` is configured, or `project_checks=none` is set. That is deliberate: CI must not pass without checking the project.
+`scripts/ci-project` fails until it is configured. That is deliberate: CI must not pass without checking the project.
 
 ### 6. Deliver and hand over
 

@@ -4,12 +4,11 @@
 #
 #   seed files     (AGENTS.md, work/*.md, decision index, config, scripts/ci-project, ...)
 #                  are created only when absent and then belong to the project;
-#   managed files  (scripts/work-check, ci-local, team-status and their tests,
-#                  work/templates/*) are recorded with their sha256 in
+#   managed files  (scripts/work-check, team-status, work/templates/*; their
+#                  tests stay in the plugin) are recorded with their sha256 in
 #                  .engineering-team/managed.lock; --update replaces one only if it
 #                  is unchanged since it was installed.
 # Existing files are never modified: the report lists what to integrate by hand.
-# Must run on bash 3.2: no associative arrays, mapfile or ${var,,}.
 set -u
 export LC_ALL=C
 
@@ -259,7 +258,7 @@ for f in $(cd "$templates" && find seed -type f | sort); do seed "$templates/$f"
 if [ "$workflow" -eq 1 ]; then
   for f in $(cd "$templates" && find optional/workflow -type f | sort); do seed "$templates/$f"; done
 fi
-for f in $(cd "$templates" && find managed -type f | sort); do managed "$templates/$f"; done
+for f in $(cd "$templates" && find managed -type f ! -name '*.test.sh' | sort); do managed "$templates/$f"; done
 
 # Locked files whose templates no longer exist stay recorded and untouched.
 while IFS= read -r line; do
@@ -267,7 +266,7 @@ while IFS= read -r line; do
   [ -n "$p" ] || continue
   grep -q "  $p\$" "$tmp/lock.new" || {
     echo "$line" >>"$tmp/lock.new"
-    report retired "$p  (no longer a template; left alone)"
+    report retired "$p  (no longer a template; left alone, delete it when nothing uses it)"
   }
 done <"$tmp/lock.old"
 
@@ -295,10 +294,10 @@ if [ -f .gitignore ]; then
   done
 fi
 if [ -f scripts/ci-project ] && grep -q 'engineering-team: unconfigured' scripts/ci-project; then
-  note "scripts/ci-project is not configured: add the project's build, lint and test commands (or set project_checks=none in .engineering-team/config)"
+  note "scripts/ci-project is not configured: add the project's build, lint and test commands"
 fi
 if [ "$workflow" -eq 0 ] && [ ! -f .github/workflows/engineering-team.yml ]; then
-  note "no CI workflow for scripts/ci-local: rerun with --with-workflow, or call scripts/ci-local --no-merge from the existing CI"
+  note "no CI workflow: rerun with --with-workflow, or run scripts/work-check lint, scripts/work-check pr and scripts/ci-project from the existing CI"
 fi
 if [ "$mode" != status ] && [ -n "$notes" ]; then
   printf '%s' "$notes" | while IFS= read -r n; do report integrate "$n"; done

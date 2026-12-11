@@ -79,9 +79,9 @@ A task with `reviewer: none` needs no verdict, unless it named a reviewer earlie
 
 When it passes it prints who merges. It prints `merge: owner (reason)` if the contract says `reviewer: owner`, if `merge_policy` is not `agent`, or if the branch adds, changes, renames or deletes a path matching `owner_merge_paths`. Otherwise it prints `merge: agent`. The strictest of three copies of the config applies: the branch's, the one where the branch left `<remote>/<main>`, and the one at the tip of `<remote>/<main>` now. Every copy must say `agent`, and the owner paths of all three count, so a branch can't loosen them and a rule added to `<main>` later still applies.
 
-A branch can't choose what it is compared with either. The gate fails if it can't find the merge-base with `<remote>/<main>`, if the config at the tip of `<remote>/<main>` names another remote or main branch, or if the remote's default branch (`<remote>/HEAD`, when git knows it) is another branch. In CI, `ci-local` also fails if the branch names a different remote or main branch than the PR's base does.
+A branch can't choose what it is compared with either. The gate fails if it can't find the merge-base with `<remote>/<main>`, if the config at the tip of `<remote>/<main>` names another remote or main branch, or if the remote's default branch (`<remote>/HEAD`, when git knows it) is another branch. In CI, `work-check pr` also fails if the branch names a different remote or main branch than the PR's base does.
 
-CI runs it as step 7 for every task ID the branch touched, in its net diff or in any of its commits (added, changed, renamed or removed). It gates those that are `done` or were removed after finishing. A task the branch edited and then put back exactly as it was at the fork is left alone. `merge: owner` doesn't fail CI. A task that isn't `done` is not gated.
+On a pull request, CI runs it (`work-check pr`) for every task ID the branch touched, in its net diff or in any of its commits (added, changed, renamed or removed). It gates those that are `done` or were removed after finishing. A task the branch edited and then put back exactly as it was at the fork is left alone. `merge: owner` doesn't fail CI. A task that isn't `done` is not gated.
 
 ### Rules
 
@@ -94,8 +94,8 @@ CI runs it as step 7 for every task ID the branch touched, in its net diff or in
 
 If no CI results appear for the PR head within 15 minutes, or the CI provider reports an outage:
 
-1. The assignee runs `<git> fetch <remote> && scripts/ci-local`, posts the full output as a PR comment, and reports to the executive. The `head:` line must match the PR head.
-2. The executive logs the outage and asks the owner how to proceed.
+1. The assignee reports it to the executive and waits. Nothing is merged without CI results.
+2. The executive logs the outage and tells the owner. The owner may wait, or run `scripts/work-check lint`, `scripts/work-check pr HEAD <remote>/<main>` and `scripts/ci-project` on the PR head and merge it themselves.
 
 Agents never treat a local pass as overriding a failed CI run for the same head.
 
@@ -107,7 +107,8 @@ scripts/work-check lint [DIR]    # validate task records
 scripts/work-check board [DIR]   # tasks by status: id, status, assignee, title
 scripts/work-check contract-diff BASE_REF   # guard existing contracts against edits
 scripts/work-check review-gate [--if-done] T-NNNN   # before merging: review still valid? who may merge?
-scripts/ci-local [--base REF] [--no-merge [--context CONTEXT]]   # run every CI check
+scripts/work-check pr HEAD BASE  # what CI runs on a pull request: contract-diff, then the gate
+scripts/ci-project               # the project's own build, lint and test commands
 ```
 
 `lint` checks that each task directory has a `contract.md` with:
@@ -121,14 +122,12 @@ scripts/ci-local [--base REF] [--no-merge [--context CONTEXT]]   # run every CI 
 
 ## CI
 
-`scripts/ci-local` is the single definition of the checks; the CI workflow runs `scripts/ci-local --no-merge`. The steps:
+The CI workflow runs three things, each of which also runs locally:
 
-1. `work-check lint`.
-2. Every `scripts/*.test.sh`.
-3. The same under `/bin/bash` 3.x (opt-in with `CI_LOCAL_BASH32=1`).
-4. `shellcheck` of the shell scripts in `scripts/`.
-5. `work-check contract-diff`.
-6. The project's own build, lint and test commands, in the script named by `project_checks` (default `scripts/ci-project`).
-7. `work-check review-gate --if-done` for every task the branch touched (see "Review gate"). A pull_request run judges the PR head, not GitHub's merge commit; on the main branch it does not apply.
+1. `scripts/work-check lint`.
+2. On a pull request, `scripts/work-check pr HEAD^2 HEAD^1`: `contract-diff` against the base, then `review-gate --if-done` for every task the branch touched (see "Review gate"). It judges the PR head, not GitHub's merge commit.
+3. `scripts/ci-project`: the project's own build, lint and test commands.
+
+It runs on pull requests and on pushes to `<main>`; a newer push to a pull request cancels the run before it. Before pushing, run only the tests for what you changed. CI is the full check.
 
 When the project's checks change, change `scripts/ci-project`, so CI and local runs stay identical.

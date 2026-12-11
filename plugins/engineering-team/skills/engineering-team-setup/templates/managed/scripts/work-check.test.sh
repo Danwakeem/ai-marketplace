@@ -958,7 +958,7 @@ self_main() {
 self_main
 git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 gate_fails "main_branch names origin/self, but the default branch of origin is origin/main" "branch compared with itself: remote HEAD known"
-# Without origin/HEAD a local run cannot tell (ci-local compares with the PR's base).
+# Without origin/HEAD a local run cannot tell (work-check pr compares with the PR's base).
 self_main
 gate_passes agent "branch compared with itself: no remote HEAD (documented limit)"
 # A named main branch whose own config disagrees.
@@ -1145,6 +1145,48 @@ expect_code 0 "lint accepts reviewed_head and model"
 sed '/^reviewed_head:/d;/^model:/d' "$verdict_file" >v && mv v "$verdict_file"
 run lint
 expect_code 0 "lint does not require reviewed_head"
+
+# --- pr: what CI runs on a pull request ---
+new_gate_repo "${agent_config[@]}"
+reviewed
+run pr HEAD origin/main
+expect_code 0 "pr: reviewed task"
+expect_out "review-gate passed for T-0001" "pr: reviewed task"
+expect_out "work-check: pr checks passed" "pr: reviewed task"
+echo sneaky >>src.txt
+commit
+run pr HEAD origin/main
+expect_code 1 "pr: code changed after the review"
+expect_out "src.txt: changed after the reviewed commit" "pr: code changed after the review"
+expect_out "pr checks failed; do not merge" "pr: code changed after the review"
+
+new_gate_repo "${agent_config[@]}"
+echo code >>src.txt
+commit
+run pr HEAD origin/main
+expect_code 0 "pr: no task changed"
+expect_out "the branch changes no task directory" "pr: no task changed"
+
+new_gate_repo "${agent_config[@]}"
+task T-0002-b T-0002 ready reviewer
+commit
+git update-ref refs/remotes/origin/main HEAD
+edit T-0002-b 's/^title:.*/title: Something easier/'
+commit
+run pr HEAD origin/main
+expect_code 1 "pr: an existing contract rewritten"
+expect_out "only the 'status:' line may differ" "pr: an existing contract rewritten"
+
+new_gate_repo "${agent_config[@]}"
+git update-ref refs/remotes/origin/mine HEAD
+sed 's/^main_branch=.*/main_branch=mine/' .engineering-team/config >c && mv c .engineering-team/config
+reviewed
+run pr HEAD origin/main
+expect_code 1 "pr: the branch names another main branch"
+expect_out "name origin/mine, but the base" "pr: the branch names another main branch"
+
+run pr HEAD
+expect_code 2 "pr: needs HEAD and BASE"
 cd "$TMP" || exit 1
 
 summary
