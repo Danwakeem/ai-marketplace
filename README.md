@@ -63,7 +63,7 @@ The engineering team is defined once and runs in OpenCode, Claude Code and Codex
 | `executive` | main agent | Turns the owner's objectives into small, independently verifiable tasks. Asks the owner about open decisions (with a recommendation) before planning. Writes contracts, delegates, has work verified, and keeps the log, handoff and decision records. |
 | `architect` | subagent | Research, evaluation design and proposals backed by evidence. Separates verified facts from assumptions and recommendations. Does not write product code. |
 | `worker` | subagent | Implements exactly one contract in its own worktree and owns the PR through review, CI and merge. Cannot edit governance files, decisions or the verification. |
-| `reviewer` | subagent | Verifies the pushed work against the contract with its own evidence, including adversarial cases. Records the commit it reviewed and its model. Never fixes the work. Preferably a different model family from the author. |
+| `reviewer` | subagent | Verifies the pushed work against the contract with its own evidence, and blocks only on a failed criterion, broken behavior or an open security boundary. Records the commit it reviewed and its model. Never fixes the work. Preferably a different model family from the author. |
 
 The agents can also load skills from [`engineering-principles`](plugins/engineering-principles/README.md#with-the-engineering-team) when a situation calls for one. That plugin is optional and installed separately.
 

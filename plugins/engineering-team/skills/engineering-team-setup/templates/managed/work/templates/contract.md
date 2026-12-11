@@ -5,42 +5,20 @@ status: ready            # proposed | ready | in-progress | in-review | done | b
 objective: <initiative ID from work/LOG.md, e.g. INIT-NNN>
 assignee: worker         # worker | architect | executive
 reviewer: reviewer       # reviewer | owner | none
+risk: standard           # standard | boundary (boundary: the task changes a security boundary AGENTS.md names)
 decisions: [none]        # decision IDs this task depends on, e.g. [D-NNNN, D-NNNN], or [none]
 ---
 
 ## Objective
-<the outcome, in one or two sentences>
-
-## Rationale
-<why now; how it serves the initiative>
-
-## Relevant decisions
-- D-NNNN <name>: <one-line quote or summary of the part that applies, or "none">
+<the outcome, in one or two sentences, and why now>
 
 ## Scope
-- <what is in>
-
-## Non-goals
-- <what is explicitly out>
+- <what is in; what is explicitly out>
+- <the decisions that apply, quoted in a line each: D-NNNN <name>: <the part that applies>>
 
 ## Acceptance criteria
-1. <observable, checkable criterion>
-
-## Dependencies
-- <tasks, decisions or access required; "none" if none>
-
-## Owner actions (optional)
-<decisions or approvals the task needs from the owner, and any estimated spend>
-
-## Threat model (required for security-sensitive work and for anything that checks something else)
-<the failures this work must prevent or catch, each specific enough for the reviewer to try to get one past it; and what is out of scope>
-
-## Reviewer definition of done (optional)
-<what the reviewer must establish to pass; which findings block and which are suggestions>
+1. <something a person or agent using the feature could observe; three to five in all>
 
 ## Budget / stopping condition
 <step budget, time box, or the point at which to stop and report>
-Review rounds: 3
-
-## Changes
-none
+Review rounds: 2

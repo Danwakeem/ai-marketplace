@@ -52,7 +52,7 @@ Commands below use the settings in `.engineering-team/config`. `<git>` is `git_c
 
 2. **The assignee** (worker or architect) works only inside `.worktrees/T-NNNN/`. It commits with the task ID in each message, writes `result.md`, sets `status: in-review`, pushes (`<git> push -u <remote> t-nnnn-slug`) and opens a PR (`<gh> pr create`). The PR body links the contract and summarizes the result.
 3. **The reviewer** verifies the pushed head in the same worktree, or in another harness through `review_command`. It writes `verification.md`, recording the reviewed commit as `reviewed_head`, and leaves it uncommitted. It posts a summary with `<gh> pr comment`.
-4. **The assignee** handles feedback. On `fail`, or on a failed CI run (`<gh> pr checks`), it fixes, commits, pushes and asks for re-verification. The contract's `Review rounds:` line sets how many reviews are planned (default 3). After the last one without a pass, nobody starts another: the executive sets the task to `escalated` and brings the owner the options. After `pass` or `pass-with-notes`, it commits `verification.md` unchanged, sets `status: done`, and runs `scripts/work-check review-gate T-NNNN`.
+4. **The assignee** handles feedback. On `fail`, or on a failed CI run (`<gh> pr checks`), it fixes, commits, pushes and asks for re-verification. The contract's `Review rounds:` line sets how many reviews are planned (default 2); a later round re-checks only the blocking issues of the round before. After the last one without a pass, nobody starts another: the executive sets the task to `escalated` and brings the owner the options. After `pass` or `pass-with-notes`, it commits `verification.md` unchanged, sets `status: done`, and runs `scripts/work-check review-gate T-NNNN`.
 5. **Merge.** Only when every CI check is green, `review-gate` passes, and it prints `merge: agent`, the assignee merges with `<gh> pr merge N --squash --delete-branch --repo OWNER/REPO` (`OWNER/REPO` from the PR's URL). `--repo` makes `gh` leave local git alone; without it, `gh` checks out and pulls the main branch or removes the task worktree, depending on where it runs. When it prints `merge: owner (...)`, the PR waits for the owner. The executive then removes the worktree (`git worktree remove .worktrees/T-NNNN`) and updates `work/LOG.md`.
 
 Record-only changes by the executive (`work/LOG.md`, `work/HANDOFF.md`, decision records) go on a `records/YYYY-MM-DD` branch and PR, and follow the same merge policy once CI is green.
@@ -115,7 +115,8 @@ scripts/ci-local [--base REF] [--no-merge [--context CONTEXT]]   # run every CI 
 - non-empty `id`, `title`, `status`, `objective`, `assignee`, `reviewer` and `decisions` (`[none]` when there are none);
 - a unique `T-NNNN` `id` that matches the directory name;
 - a known `status`, and a `reviewer` of `reviewer`, `owner` or `none`;
-- every required section.
+- the sections `Objective`, `Scope`, `Acceptance criteria` and `Budget / stopping condition`;
+- a `risk` of `standard` or `boundary` if the field is present, and a `Threat model` section when it is `boundary`.
 
 `result.md` is required for `in-review` and `done` tasks. A `done` task also needs a passing `verification.md`, unless `reviewer: none`.
 

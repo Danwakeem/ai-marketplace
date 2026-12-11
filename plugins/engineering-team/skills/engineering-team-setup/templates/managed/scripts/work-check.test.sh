@@ -62,12 +62,8 @@ decisions: [D-0001, D-0006]
 ---
 
 ## Objective
-## Rationale
-## Relevant decisions
 ## Scope
-## Non-goals
 ## Acceptance criteria
-## Dependencies
 ## Budget / stopping condition
 EOF
 }
@@ -178,8 +174,7 @@ task T-0001-a T-0001 ready worker
 rejects "rule 5" T-0001-a/contract.md "invalid reviewer 'worker'"
 
 # --- rule 6: headings ---
-for heading in Objective Rationale 'Relevant decisions' Scope Non-goals \
-  'Acceptance criteria' Dependencies 'Budget \/ stopping condition'; do
+for heading in Objective Scope 'Acceptance criteria' 'Budget \/ stopping condition'; do
   new_case
   task T-0001-a T-0001 ready reviewer
   edit T-0001-a "/^## $heading\$/d"
@@ -192,6 +187,18 @@ edit T-0001-a 's/^## Scope$/```\
 ## Scope\
 ```/'
 rejects "rule 6 heading only inside code fence" T-0001-a/contract.md "missing heading '## Scope'"
+
+# --- risk: optional; boundary needs a threat model ---
+new_case
+task T-0001-a T-0001 ready reviewer
+edit T-0001-a 's/^reviewer: .*/&\
+risk: high/'
+rejects "risk unknown" T-0001-a/contract.md "invalid risk 'high'"
+new_case
+task T-0001-a T-0001 ready reviewer
+edit T-0001-a 's/^reviewer: .*/&\
+risk: boundary/'
+rejects "risk boundary without a threat model" T-0001-a/contract.md "missing heading '## Threat model', required when risk is 'boundary'"
 
 new_case
 task T-0001-a T-0001 ready reviewer
@@ -752,7 +759,7 @@ new_gate_repo "${agent_config[@]}"
 reviewed
 echo "extra scope" >>"$contract_file"
 commit
-gate_fails "$contract_file:19: changed after the review" "line appended to the contract"
+gate_fails "$contract_file:15: changed after the review" "line appended to the contract"
 new_gate_repo "${agent_config[@]}"
 reviewed
 printf '%s' "$(cat "$contract_file")" >c && mv c "$contract_file"
